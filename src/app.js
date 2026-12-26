@@ -1,10 +1,11 @@
 // ——— Полка: экран ———
 const $ = id => document.getElementById(id);
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null && k !== '')); return n; };
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(Boolean)); return n; };
 const inClaude = !!(window.claude && window.claude.use);
-const TABS = [['plan', 'В планах', i => i.status === 'plan'], ['seen', 'Просмотрено', i => i.status === 'done' && i.kind === 'film'], ['read', 'Прочитано', i => i.status === 'done' && i.kind === 'book']];
-const DONE = { film: 'Просмотрено', book: 'Прочитано' };
-let shelf = new Map(), tab = 'plan', found = [], state = 'idle', query = '', ctl, timer, customKind = 'film', store, ready = false;
+// три статуса: plan (в планах), now (в процессе), done (готово)
+const WORDS = { film: { plan: 'В планы', now: 'Смотрю', done: 'Просмотрено' }, book: { plan: 'В планы', now: 'Читаю', done: 'Прочитано' } };
+const SECTIONS = [['now', 'Сейчас', i => i.status === 'now'], ['plan', 'В планах', i => i.status === 'plan'], ['seen', 'Просмотрено', i => i.status === 'done' && i.kind === 'film'], ['read', 'Прочитано', i => i.status === 'done' && i.kind === 'book']];
+let installHint = false, shelf = new Map(), found = [], state = 'idle', query = '', ctl, timer, customKind = 'film', store, ready = false;
 
 // ——— хранение: в браузере телефона, а внутри Claude в личной базе страницы ———
 const KEY = 'polka.v1';
@@ -24,7 +25,7 @@ async function cloud() {
     put: it => db.doc('data/users/' + me + '/' + it.id).set(it), del: id => db.doc('data/users/' + me + '/' + id).delete(),
   };
 }
-async function save(it, status) {              // status: plan | done | null (убрать)
+async function save(it, status) {              // status: plan | now | done | null (убрать)
   const before = shelf.get(it.id);
   if (status) {
     const { pos, raw, season, ...keep } = { ...it, ...before, status, at: Date.now() };
@@ -37,63 +38,58 @@ async function save(it, status) {              // status: plan | done | null (у
 function failed(id, before) { before ? shelf.set(id, before) : shelf.delete(id); draw(); $('hint').hidden = false; $('hint').textContent = 'Не сохранилось. Проверь интернет и нажми ещё раз.'; }
 
 // ——— обложка: настоящая, а если её нет, нарисованная ———
-const INKS = ['#6d3fd1', '#8c2f7b', '#3a4bb8', '#a03a55', '#1f6f78', '#57408f'];
-function drawn(it) {
-  const n = [...it.title].reduce((a, c) => a + c.codePointAt(0), 0);
-  const d = el('span', { className: 'cover drawn' }, el('b', { textContent: it.title }), el('i', { textContent: it.year || it.label }));
-  d.style.background = INKS[n % INKS.length]; return d;
-}
+function drawn(it) { return el('span', { className: 'cover drawn' }, el('b', { textContent: it.title }), el('i', { textContent: it.year || it.label })); }
 function cover(it) {
   if (!it.cover || inClaude) return drawn(it);
-  const img = el('img', { className: 'cover' + (it.wide ? ' wide' : ''), src: it.cover, alt: '', loading: 'lazy', decoding: 'async' });
+  const img = el('img', { className: 'cover', src: it.cover, alt: '', loading: 'lazy', decoding: 'async' });
   img.onerror = () => img.replaceWith(drawn(it));
   return img;
 }
 function marks(it) {
   const now = shelf.get(it.id)?.status;
-  const b = (st, text) => { const x = el('button', { type: 'button', className: st, textContent: text, onclick: () => save(it, now === st ? null : st) }); x.setAttribute('aria-pressed', now === st); return x; };
-  return el('div', { className: 'marks' }, b('plan', 'В планы'), b('done', DONE[it.kind]));
+  return el('div', { className: 'marks' }, ...['plan', 'now', 'done'].map(st => { const b = el('button', { type: 'button', textContent: WORDS[it.kind][st], onclick: () => save(it, now === st ? null : st) }); b.setAttribute('aria-pressed', now === st); return b; }));
 }
-const meta = it => [it.label, it.year].filter(Boolean).join(' · ');
+const meta = it => [it.label, it.year].filter(Boolean).join(', ') + (it.id[0] === 'o' && it.by ? '. ' + it.by : '');
+// «Дюна» — фантастический фильм… → Фантастический фильм… (название и так написано строкой выше)
+const about = it => (it.plot || it.text || it.by || '').replace(/^«[^»]{1,90}»[^—]{0,120}? — (?=[а-яё])/, '').replace(/^[а-яё]/, c => c.toUpperCase());
 function card(it) {
-  const text = it.text && el('p', { className: 'text clamp', textContent: it.text, onclick: e => e.currentTarget.classList.toggle('clamp') });
-  return el('article', { className: 'card' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), it.by && el('p', { className: 'by', textContent: it.by }), text), marks(it));
+  const t = about(it), text = t && el('p', { className: 'text clamp', textContent: t, onclick: e => e.currentTarget.classList.toggle('clamp') });
+  return el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), text), marks(it));
 }
 function customCard() {
   const title = query.trim(), it = { id: 'm' + customKind[0] + norm(title).replace(/ /g, '-').slice(0, 60), kind: customKind, label: customKind === 'film' ? 'Фильм' : 'Книга', title: title.replace(/^./, c => c.toUpperCase()), year: '', by: '', text: '', cover: '' };
   const k = (v, t) => { const b = el('button', { type: 'button', textContent: t, onclick: () => { customKind = v; drawResults(); } }); b.setAttribute('aria-pressed', customKind === v); return b; };
-  return el('article', { className: 'card' }, drawn(it), el('div', {}, el('h2', { textContent: 'Нет нужного?' }), el('p', { className: 'by', textContent: 'Добавь «' + it.title + '» просто по названию.' }), el('div', { className: 'kinds' }, k('film', 'Фильм'), k('book', 'Книга'))), marks(it));
+  return el('article', { className: 'item' }, drawn(it), el('div', {}, el('h2', { textContent: 'Нет нужного?' }), el('p', { className: 'meta', textContent: 'Добавь просто по названию, как' }), el('div', { className: 'kinds' }, k('film', 'Фильм'), k('book', 'Книгу'))), marks(it));
 }
 function drawResults() {
-  const box = $('results'), out = [];
-  if (state === 'wait') out.push(el('div', { className: 'wait' }));
-  if (state === 'press') out.push(el('p', { className: 'note', textContent: 'Нажми «Найти» на клавиатуре.' }));
-  if (state === 'error') out.push(el('p', { className: 'note', textContent: inClaude ? 'Поиск не ответил. Разреши странице спрашивать Claude и нажми «Найти» ещё раз.' : 'Поиск не ответил. Проверь интернет и попробуй ещё раз.' }));
-  if (state === 'ok' && !found.length) out.push(el('p', { className: 'note', textContent: 'По такому названию ничего не нашлось.' }));
+  const box = $('results'), out = [], say = t => out.push(el('p', { className: 'note', textContent: t }));
+  if (state === 'wait' && !found.length) say('Ищу…');
+  if (state === 'press') say('Нажми «Найти» на клавиатуре.');
+  if (state === 'error') say(inClaude ? 'Поиск не ответил. Разреши странице спрашивать Claude и нажми «Найти» ещё раз.' : 'Поиск не ответил. Проверь интернет и попробуй ещё раз.');
+  if (state === 'ok' && !found.length) say('Ничего не нашлось.');
   out.push(...found.map(card));
   if ((state === 'ok' || state === 'error') && norm(query)) out.push(customCard());
   box.replaceChildren(...out);
 }
+const thumb = it => el('button', { type: 'button', ariaLabel: it.title, onclick: () => openSheet(it.id) }, cover(it));
 function drawHome() {
-  const all = [...shelf.values()].sort((a, b) => b.at - a.at);
-  $('tabs').hidden = !all.length;
-  $('tabs').replaceChildren(...TABS.map(([k, t, f]) => { const b = el('button', { type: 'button', onclick: () => { tab = k; drawHome(); } }, el('b', { textContent: all.filter(f).length }), t); b.setAttribute('aria-pressed', tab === k); return b; }));
-  const mine = all.filter(TABS.find(x => x[0] === tab)[2]), box = $('shelf');
-  if (!ready) return box.replaceChildren(el('div', { className: 'wait' }));
-  if (!all.length) return box.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'bare' }, el('i'), el('i'), el('i'), el('i')), el('h2', { textContent: 'Полка пока пустая' }), el('p', { className: 'note', textContent: 'Вбей название сверху, а потом отметь: в планы, просмотрено или прочитано. Например:' }), el('div', { className: 'tries' }, ...['Дюна', 'Брат', 'Джамиля'].map(t => el('button', { type: 'button', textContent: t, onclick: () => { $('q').value = t; typed(true); } })))));
-  if (!mine.length) return box.replaceChildren(el('p', { className: 'note', textContent: 'Здесь пока ничего нет.' }));
-  const cols = matchMedia('(min-width:620px)').matches ? 5 : 3;            // пустые места, чтобы доска шла до края
-  box.replaceChildren(el('div', { className: 'shelf' }, ...mine.map(it => el('button', { type: 'button', ariaLabel: it.title, onclick: () => openSheet(it.id) }, el('span', { className: 'stand' }, cover(it)), el('span', { className: 't', textContent: it.title }))),
-    ...Array.from({ length: (cols - mine.length % cols) % cols }, () => el('span', { ariaHidden: 'true' }, el('span', { className: 'stand' })))));
+  const all = [...shelf.values()].sort((a, b) => b.at - a.at), box = $('home');
+  if (!ready) return box.replaceChildren();
+  if (!all.length) return box.replaceChildren(el('p', { className: 'note', textContent: 'Здесь будут твои фильмы и книги. Начни с названия.' }));
+  const one = SECTIONS.find(x => '#' + x[0] === location.hash), list = one && all.filter(one[2]);
+  if (one && list.length) return box.replaceChildren(el('button', { type: 'button', className: 'back', textContent: '‹ Вся полка', onclick: () => { location.hash = ''; } }), el('div', { className: 'head' }, el('h2', { textContent: one[1] }), el('span', { textContent: list.length })), el('div', { className: 'grid' }, ...list.map(thumb)));
+  box.replaceChildren(...SECTIONS.map(([k, t, f]) => [k, t, all.filter(f)]).filter(x => x[2].length).map(([k, t, l]) => el('section', { className: 'sec ' + k }, el('button', { type: 'button', onclick: () => { location.hash = k; scrollTo(0, 0); } }, el('h2', { textContent: t }), el('span', { textContent: l.length + (l.length > 3 ? ' ›' : '') })), el('div', { className: 'row' }, ...l.slice(0, 15).map(thumb)))));
 }
+addEventListener('hashchange', drawHome);
 let opened;
 function openSheet(id) { opened = shelf.get(id); drawSheet(); $('sheet').showModal(); }
 function drawSheet() {
   if (!opened) return;
   const it = shelf.get(opened.id) || opened, d = $('sheet'), close = () => d.close();
-  d.replaceChildren(el('article', { className: 'card' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), it.by && el('p', { className: 'by', textContent: it.by })), marks(it)),
-    ...[it.plot || it.text].filter(Boolean).map(t => el('p', { className: 'text', textContent: t })),
-    el('div', { className: 'foot' }, shelf.has(it.id) ? el('button', { type: 'button', textContent: 'Убрать с полки', onclick: () => { close(); save(it, null); } }) : null, /^https:/.test(it.url || '') ? el('a', { href: it.url, target: '_blank', rel: 'noopener', textContent: 'Источник' }) : null, el('button', { type: 'button', textContent: 'Закрыть', onclick: close })));
+  const t = about(it), wiki = it.id[0] === 'w';
+  d.replaceChildren(el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), t !== it.by && it.by && it.id[0] !== 'o' && el('p', { className: 'meta', textContent: it.by })), marks(it)),
+    ...[t].filter(Boolean).map(x => el('p', { className: 'text', textContent: x })),
+    el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && el('a', { href: it.url, target: '_blank', rel: 'noopener', textContent: wiki ? 'Открыть в Википедии' : 'Открыть в Open Library' }), shelf.has(it.id) && el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', onclick: () => { close(); save(it, null); } }), el('button', { type: 'button', textContent: 'Закрыть', onclick: close })].filter(Boolean)));
 }
 $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').close(); };
 $('sheet').onclose = () => { opened = null; };
@@ -120,7 +116,7 @@ async function run() {
 }
 function typed(now) {
   const v = $('q').value; clearTimeout(timer);
-  $('clear').hidden = !v; $('results').hidden = !v.trim(); $('home').hidden = !!v.trim();
+  $('clear').hidden = !v; $('results').hidden = !v.trim(); $('home').hidden = !!v.trim(); if (!installHint) $('hint').hidden = true; else $('hint').hidden = !!v.trim();
   if (!v.trim()) { ctl?.abort(); ctl = null; found = []; query = ''; state = 'idle'; drawHome(); return; }
   if (v.trim() !== query) { ctl?.abort(); query = v.trim(); if (now !== true) { found = inClaude ? [] : found; state = inClaude ? 'press' : 'wait'; drawResults(); } } else if (now !== true) return;
   if (now === true) run(); else if (!inClaude) timer = setTimeout(run, 550);
@@ -130,18 +126,18 @@ $('form').onsubmit = e => { e.preventDefault(); $('q').blur(); typed(true); };
 $('clear').onclick = () => { $('q').value = ''; typed(); $('q').focus(); };
 
 // ——— старт ———
-const load = list => { shelf = new Map(list.map(i => [i.id, i])); if (!ready) { ready = true; if (!list.some(TABS[0][2])) tab = list.some(TABS[1][2]) ? 'seen' : list.length ? 'read' : 'plan'; } draw(); };
+const load = list => { shelf = new Map(list.map(i => [i.id, i])); ready = true; draw(); };
 drawHome();
 store = local;
 if (inClaude) {
   try { const c = await cloud(); if (c) { await c.open(load); store = c; } } catch {}
   if (store === local) { await local.open(load); }
-  $('hint').hidden = false; $('hint').textContent = 'Это примерочная внутри Claude: ищет сам Claude, а обложки нарисованные, потому что страницам здесь нельзя грузить картинки с других сайтов.';
+  installHint = true; $('hint').hidden = false; $('hint').textContent = 'Это примерочная внутри Claude: настоящие обложки есть только на сайте.';
   window.claude.hot?.snapshot?.(() => ({ q: $('q').value }));
   window.claude.hot?.ready?.(d => { if (d?.q) { $('q').value = d.q; typed(); } });
 } else {
   await local.open(load);
   const ios = /iPhone|iPad/.test(navigator.userAgent), app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  if (ios && !app) { $('hint').hidden = false; $('hint').textContent = 'Сначала поставь полку на экран «Домой»: «Поделиться», потом «На экран Домой», и открывай её оттуда. Safari через неделю без визитов может стереть данные сайта, а у значка полка своя.'; }
+  if (ios && !app) { installHint = true; $('hint').hidden = false; $('hint').textContent = 'Добавь полку на экран «Домой» и открывай оттуда: у значка свой список, отдельный от Safari.'; }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
