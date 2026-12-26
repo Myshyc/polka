@@ -22,7 +22,9 @@ button{border:0;background:none;padding:0;cursor:pointer;text-align:start;touch-
 :focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
 [hidden]{display:none!important}
 .wrap{max-width:720px;margin:auto;padding:0 20px}
-h1{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:28px 0 12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:20px 0 6px}
+#me{min-height:44px;color:var(--accent-ink)}
+h1{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:0}
 h2{font-size:22px;line-height:1.2;letter-spacing:-.01em;margin:0}
 .find{position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0 12px;margin:0}
 .box{position:relative}
@@ -64,6 +66,8 @@ dialog::backdrop{background:#000a}
 dialog .item{padding:0;grid-template-columns:112px minmax(0,1fr)}dialog .item>.cover{width:112px;height:168px}dialog .item h2{font-size:22px}
 dialog .marks{background:#28282c;margin-top:20px}
 dialog .text{margin:18px 0 6px;font-size:17px}
+dialog .main{display:block;width:100%;min-height:50px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;text-align:center;margin-top:20px}
+dialog .meta{font-size:16px;margin:10px 0 0}dialog .item .meta{margin:2px 0 6px}
 .foot{border-top:1px solid var(--line);margin-top:14px}
 .foot button,.foot a{display:flex;align-items:center;min-height:48px;width:100%;color:var(--ink);text-decoration:none}
 .foot>*+*{border-top:1px solid var(--line)}.foot .del{color:#ff7a70}
@@ -72,7 +76,7 @@ dialog .text{margin:18px 0 6px;font-size:17px}
 </head>
 <body>
 <main class="wrap">
-  <h1>Полка</h1>
+  <header><h1>Полка</h1><button id="me" type="button" hidden></button></header>
   <form class="find" id="form" role="search">
     <div class="box">
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#a3a3ab" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>
@@ -85,6 +89,7 @@ dialog .text{margin:18px 0 6px;font-size:17px}
   <p class="note" id="hint" hidden></p>
 </main>
 <dialog id="sheet" aria-label="Подробнее"></dialog>
+<dialog id="acc" aria-label="Аккаунт"></dialog>
 <script type="module">
 // Поиск фильмов и книг: русская Википедия (обложка, описание) + Open Library (обложки и книги, которых в Википедии нет).
 // Ключи не нужны, оба сервиса отвечают браузеру напрямую.
@@ -238,8 +243,12 @@ const KEY = 'polka.v1';
 const local = {
   async open(cb) { let a = []; try { a = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch {} cb(a); navigator.storage?.persist?.().catch(() => {}); addEventListener('storage', e => { if (e.key === KEY) cb(JSON.parse(e.newValue || '[]')); }); },
   save() { localStorage.setItem(KEY, JSON.stringify([...shelf.values()])); },
-  async put() { this.save(); }, async del() { this.save(); },
+  async put(it) { delete gone[it.id]; this.save(); this.saveGone(); if (me) later(); },
+  async del(id, at) { gone[id] = at; this.save(); this.saveGone(); if (me) later(); },
+  saveGone() { localStorage.setItem('polka.gone', JSON.stringify(gone)); },
 };
+let gone = {};                                  // убранное: id → когда, чтобы не вернулось с другого устройства
+try { gone = JSON.parse(localStorage.getItem('polka.gone') || '{}'); } catch {}
 async function cloud() {
   const limit = new Promise(r => setTimeout(r, 12000, null));
   const [db, user] = await Promise.race([Promise.all([claude.use('db'), claude.use('user')]), limit.then(() => [null, null])]);
@@ -254,12 +263,12 @@ async function cloud() {
 async function save(it, status) {              // status: plan | now | done | null (убрать)
   const before = shelf.get(it.id);
   if (status) {
-    const { pos, raw, season, ...keep } = { ...it, ...before, status, at: Date.now() };
+    const { pos, raw, season, ...keep } = { ...it, ...before, status, at: Math.max(Date.now(), (before?.at || gone[it.id] || 0) + 1) };
     shelf.set(it.id, keep);
     draw();
     try { await store.put(keep); } catch (e) { failed(it.id, before); return; }
     if (!keep.plot && !inClaude) plot(keep).then(t => { const cur = shelf.get(it.id); if (t && cur) { cur.plot = t; store.put(cur); } }).catch(() => {});
-  } else { shelf.delete(it.id); draw(); try { await store.del(it.id); } catch (e) { failed(it.id, before); } }
+  } else { shelf.delete(it.id); draw(); try { await store.del(it.id, Math.max(Date.now(), (before?.at || 0) + 1)); } catch (e) { failed(it.id, before); } }
 }
 function failed(id, before) { before ? shelf.set(id, before) : shelf.delete(id); draw(); $('hint').hidden = false; $('hint').textContent = 'Не сохранилось. Проверь интернет и нажми ещё раз.'; }
 
@@ -351,6 +360,72 @@ $('q').oninput = () => typed();
 $('form').onsubmit = e => { e.preventDefault(); $('q').blur(); typed(true); };
 $('clear').onclick = () => { $('q').value = ''; typed(); $('q').focus(); };
 
+// ——— аккаунт: на телефоне всегда лежит своя копия, аккаунт её догоняет ———
+let acc, me = null, canSignIn = false, syncing = null, syncTimer, accNote = '';
+const PROJECT = 'https://jvcfsjpzrltcvlbjmorx.supabase.co', PKEY = 'sb_publishable_FyLP-evrvTY-rDmATtq23A_usK2-BXV';
+const later = () => { clearTimeout(syncTimer); syncTimer = setTimeout(() => sync().catch(() => {}), 600); };
+const account = async () => acc ||= await import('./account.js');
+function sync() { return syncing ||= merge().finally(() => { syncing = null; }); }
+async function merge() {                        // по каждой вещи побеждает последнее нажатие
+  const a = await account(), who = await a.user();
+  if (!who) return;
+  const owner = localStorage.getItem('polka.owner');
+  if (owner && owner !== who.id) { shelf = new Map(); gone = {}; }   // на телефоне лежала чужая полка: не смешиваем
+  const rows = await a.pull(), seen = new Map(rows.map(r => [r.id, r])), up = [];
+  for (const r of rows) {
+    const mine = shelf.get(r.id)?.at ?? gone[r.id] ?? 0;
+    if (r.at <= mine) continue;
+    if (r.status === 'gone') { shelf.delete(r.id); gone[r.id] = r.at; }
+    else { shelf.set(r.id, { ...r.data, id: r.id, status: r.status, at: r.at }); delete gone[r.id]; }
+  }
+  for (const it of shelf.values()) {
+    const r = seen.get(it.id);
+    if (!r || it.at > r.at || (it.at === r.at && it.plot && !r.data?.plot)) { const { id, status, at, ...data } = it; up.push({ id, status, at, data }); }
+  }
+  for (const [id, at] of Object.entries(gone)) if (seen.has(id) && at > seen.get(id).at) up.push({ id, status: 'gone', at, data: {} });
+  local.save(); local.saveGone(); localStorage.setItem('polka.owner', who.id);
+  draw();
+  if (up.length) await a.push(up);
+}
+function drawAccount() {
+  const b = $('me'); b.hidden = !me && !canSignIn; b.textContent = me ? 'Аккаунт' : 'Войти';
+  const d = $('acc'), btn = (t, c, f) => el('button', { type: 'button', className: c, textContent: t, onclick: f }), close = btn('Закрыть', '', () => d.close());
+  d.replaceChildren(el('h2', { textContent: me ? 'Аккаунт' : 'Вход' }),
+    ...(me ? [el('p', { className: 'text', textContent: me.email }), el('p', { className: 'meta', textContent: accNote || 'Полка сохраняется в аккаунте. Войди с ним на другом устройстве, и она появится там.' }), el('div', { className: 'foot' }, btn('Выйти', '', leave), close)]
+      : [el('p', { className: 'text', textContent: 'Полка будет одна на всех твоих устройствах. То, что уже отмечено здесь, перейдёт в аккаунт.' }), accNote && el('p', { className: 'meta', textContent: accNote }), btn('Войти через Google', 'main', enter), el('div', { className: 'foot' }, close)].filter(Boolean)));
+}
+async function enter() {
+  accNote = 'Открываю Google…'; drawAccount();
+  try { await (await account()).signIn(location.origin + location.pathname); } catch { accNote = 'Вход не открылся. Проверь интернет и попробуй ещё раз.'; drawAccount(); }
+}
+async function leave() {
+  accNote = 'Сохраняю полку в аккаунт…'; drawAccount();
+  try { await syncing; await sync(); } catch { accNote = 'Нет связи, поэтому пока не выхожу: последние отметки ещё не в аккаунте.'; drawAccount(); return; }
+  clearTimeout(syncTimer);
+  await (await account()).signOut(); me = null; accNote = '';
+  shelf = new Map(); gone = {}; local.save(); local.saveGone(); localStorage.removeItem('polka.owner');
+  $('acc').close(); canSignIn = true; drawAccount(); draw();
+}
+async function startAccount() {
+  const back = new URLSearchParams(location.search), returned = back.has('code') || back.has('error');
+  $('me').onclick = () => { accNote = ''; drawAccount(); $('acc').showModal(); };
+  $('acc').onclick = e => { if (e.target === $('acc')) $('acc').close(); };
+  if (returned || localStorage.getItem('polka.session')) {
+    try {
+      const a = await account(); me = await a.user();
+      a.onChange((e, u) => { if (e === 'SIGNED_OUT') { me = null; canSignIn = true; drawAccount(); } });
+    } catch {}
+  }
+  if (returned) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    if (!me) { accNote = 'Войти не получилось. Попробуй ещё раз.'; canSignIn = true; drawAccount(); $('acc').showModal(); }
+  }
+  if (me) { drawAccount(); sync().catch(() => {}); }
+  else fetch(PROJECT + '/auth/v1/settings', { headers: { apikey: PKEY } }).then(r => r.json()).then(s => { canSignIn = !!s.external?.google; drawAccount(); }).catch(() => {});
+  addEventListener('online', () => me && later());
+  document.addEventListener('visibilitychange', () => { if (me && !document.hidden) later(); });
+}
+
 // ——— старт ———
 const load = list => { shelf = new Map(list.map(i => [i.id, i])); ready = true; draw(); };
 drawHome();
@@ -363,6 +438,7 @@ if (inClaude) {
   window.claude.hot?.ready?.(d => { if (d?.q) { $('q').value = d.q; typed(); } });
 } else {
   await local.open(load);
+  startAccount();
   const ios = /iPhone|iPad/.test(navigator.userAgent), app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   if (ios && !app) { installHint = true; $('hint').hidden = false; $('hint').textContent = 'Добавь полку на экран «Домой» и открывай оттуда: у значка свой список, отдельный от Safari.'; }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -24,7 +24,9 @@ button{border:0;background:none;padding:0;cursor:pointer;text-align:start;touch-
 :focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
 [hidden]{display:none!important}
 .wrap{max-width:720px;margin:auto;padding:0 20px}
-h1{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:28px 0 12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:20px 0 6px}
+#me{min-height:44px;color:var(--accent-ink)}
+h1{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:0}
 h2{font-size:22px;line-height:1.2;letter-spacing:-.01em;margin:0}
 .find{position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0 12px;margin:0}
 .box{position:relative}
@@ -66,6 +68,8 @@ dialog::backdrop{background:#000a}
 dialog .item{padding:0;grid-template-columns:112px minmax(0,1fr)}dialog .item>.cover{width:112px;height:168px}dialog .item h2{font-size:22px}
 dialog .marks{background:#28282c;margin-top:20px}
 dialog .text{margin:18px 0 6px;font-size:17px}
+dialog .main{display:block;width:100%;min-height:50px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;text-align:center;margin-top:20px}
+dialog .meta{font-size:16px;margin:10px 0 0}dialog .item .meta{margin:2px 0 6px}
 .foot{border-top:1px solid var(--line);margin-top:14px}
 .foot button,.foot a{display:flex;align-items:center;min-height:48px;width:100%;color:var(--ink);text-decoration:none}
 .foot>*+*{border-top:1px solid var(--line)}.foot .del{color:#ff7a70}
@@ -74,7 +78,7 @@ dialog .text{margin:18px 0 6px;font-size:17px}
 </head>
 <body>
 <main class="wrap">
-  <h1>Полка</h1>
+  <header><h1>Полка</h1><button id="me" type="button" hidden></button></header>
   <form class="find" id="form" role="search">
     <div class="box">
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#a3a3ab" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>
@@ -87,6 +91,7 @@ dialog .text{margin:18px 0 6px;font-size:17px}
   <p class="note" id="hint" hidden></p>
 </main>
 <dialog id="sheet" aria-label="Подробнее"></dialog>
+<dialog id="acc" aria-label="Аккаунт"></dialog>
 <script type="module">
 /*SEARCH*/
 /*APP*/
