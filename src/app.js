@@ -55,7 +55,7 @@ function marks(it) {
 }
 const meta = it => [it.label, it.year].filter(Boolean).join(', ') + (it.id[0] === 'o' && it.by ? '. ' + it.by : '');
 // «Дюна» — фантастический фильм… → Фантастический фильм… (название и так написано строкой выше)
-const about = it => (it.plot || it.text || it.by || '').replace(/^«[^»]{1,90}»[^—]{0,120}? — (?=[а-яё])/, '').replace(/^[а-яё]/, c => c.toUpperCase());
+const about = it => (it.plot || it.text || (it.id[0] === 'o' ? '' : it.by) || '').replace(/^«[^»]{1,90}»[^—]{0,120}? — (?=[а-яё])/, '').replace(/^[а-яё]/, c => c.toUpperCase());
 function card(it) {
   const t = about(it), text = t && el('p', { className: 'text clamp', textContent: t, onclick: e => e.currentTarget.classList.toggle('clamp') });
   return el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), text), marks(it));
@@ -117,6 +117,8 @@ async function run() {
     if (ctl !== c) return; found = r; state = 'ok';
   } catch (e) { if (ctl !== c || e.name === 'AbortError') return; found = []; state = 'error'; }
   drawResults();
+  if (inClaude) return;                        // у книг из Open Library описание лежит отдельно, догружаем
+  for (const it of found.filter(x => x.id[0] === 'o' && !x.text)) plot(it).then(t => { if (t && ctl === c) { it.text = t; drawResults(); } }).catch(() => {});
 }
 function typed(now) {
   const v = $('q').value; clearTimeout(timer);

@@ -9,7 +9,7 @@ const KINDS = [
 ].map(([k, r]) => [k, new RegExp(r, 'i')]);
 
 const clean = s => (s || '').replace(/\u0301/g, '').replace(/\s*\((?:[^()]|\([^()]*\))*\)/g, m => /[а-яё]+\.\s|\d{4}\)$|[A-Za-z]{3}/i.test(m) && !/^\s*\(\d{4}\)$/.test(m) ? '' : m).replace(/\s+/g, ' ').trim();
-const norm = s => (s || '').toLowerCase().replace(/\u0301/g, '').replace(/ё/g, 'е').replace(/\s*\([^)]*\)$/, '').replace(/[^a-zа-я0-9]+/gi, ' ').trim();
+const norm = s => (s || '').toLowerCase().replace(/\u0301/g, '').replace(/ё/g, 'е').replace(/\s*\([^)]*\)$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 function kindOf(text) {                       // побеждает слово, которое стоит раньше: «роман, по которому снят фильм» — книга
   let best = null, at = 1e9;
@@ -78,8 +78,14 @@ async function wiki(q, signal) {
   });
 }
 async function openLibrary(q, signal) {
-  const d = await getJSON('https://openlibrary.org/search.json?limit=12&lang=ru&fields=key,title,author_name,cover_i,first_publish_year,language,editions,editions.title,editions.cover_i,editions.language&q=' + encodeURIComponent(q), signal);
-  return (d.docs || []).map(b => {
+  const w = q.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase(), ru = /[а-яё]/.test(w);
+  if (!w) return [];
+  // звёздочка нужна, чтобы недописанное последнее слово тоже находилось: «atomic hab» → Atomic Habits
+  const d = await getJSON('https://openlibrary.org/search.json?limit=12&lang=' + (ru ? 'ru' : 'en') + '&fields=key,title,author_name,cover_i,first_publish_year,readinglog_count,editions,editions.title,editions.cover_i,editions.language&q=' + encodeURIComponent(`(${w}) OR title:(${w}*)`), signal);
+  const docs = d.docs || [], log = b => b.readinglog_count || 0;
+  // конспекты и рабочие тетради к известной книге не нужны: то же название внутри, а читают в десятки раз реже
+  const copy = b => docs.some(o => o !== b && norm(o.title).includes(' ') && (' ' + norm(b.title) + ' ').includes(' ' + norm(o.title) + ' ') && log(o) > 50 * Math.max(1, log(b)));
+  return docs.filter(b => !copy(b)).map(b => {
     const ed = b.editions?.docs?.[0] || {};
     const title = /[а-яё]/i.test(ed.title || '') ? ed.title : b.title, cover = ed.cover_i || b.cover_i;
     return { id: 'o' + b.key.split('/').pop(), kind: 'book', label: 'Книга', title, alt: b.title, year: String(b.first_publish_year || ''), by: (b.author_name || []).slice(0, 2).join(', '),
@@ -98,7 +104,8 @@ function base(it, q) {
   if (it.raw && (/[a-z]{3}/.test(n) || n.includes(' ')) && (' ' + it.raw + ' ').includes(' ' + n + ' ')) return 3;   // оригинальное или второе название
   if (t.startsWith(n)) return 6;
   if ((' ' + t + ' ').includes(' ' + n + ' ')) return 9;
-  if (n.split(' ').every(x => t.includes(x))) return 11;
+  const all = it.id[0] === 'o' ? t + ' ' + norm(it.by) : t;    // «atomic habits clear»: название вместе с автором
+  if (n.split(' ').every(x => all.includes(x))) return 11;
   return dice(t, n) >= 0.55 ? 12 : 99;
 }
 async function search(q, signal, onMore) {
@@ -119,18 +126,24 @@ async function search(q, signal, onMore) {
     b.pos = i;
     const same = items.find(w => w.kind === 'book' && [norm(b.title), norm(b.alt)].includes(norm(w.title)));
     if (same) { if ((!same.cover || same.wide) && b.cover) { same.cover = b.cover; same.wide = false; } return; }
-    if (b.cover && b.by && base(b, q) <= 9 && !items.some(x => x.id[0] === 'o' && norm(x.title) === norm(b.title)) && extra++ < 4) items.push(b);
+    if (b.cover && b.by && base(b, q) <= 11 && !items.some(x => x.id[0] === 'o' && norm(x.title) === norm(b.title)) && extra++ < 4) items.push(b);
   });
   return rank(items);
 }
 // «О чём»: первые фразы раздела «Сюжет», если он есть
 async function plot(it) {
+  if (it.id[0] === 'o') {
+    const b = await getJSON('https://openlibrary.org/works/' + it.id.slice(1) + '.json'), t = b.description?.value || b.description || '';
+    return short(String(t).split(/\n?-{4,}|\(\[source/i)[0].replace(/\[([^\]]+)\](?:\([^)]*\)|\[\d+\])/g, '$1').replace(/[*_#]+/g, '').replace(/\s+/g, ' ').trim());
+  }
   if (it.id[0] !== 'w') return '';
   const d = await getJSON(WIKI + 'prop=extracts&explaintext=1&exsectionformat=wiki&pageids=' + parseInt(it.id.slice(1)));
   const x = d.query?.pages?.[0]?.extract || '';
   const m = /\n==+ *(?:Сюжет|Краткое содержание|Содержание|Содержание книги|Синопсис|Аннотация|Фабула|Описание сюжета|Краткий сюжет|О книге)[^=\n]*==+\n([\s\S]*?)(?=\n==[^=]|$)/i.exec(x);
   if (!m) return '';
-  const body = clean(m[1].replace(/\n==+[^\n]*==+/g, ' ').replace(/\n+/g, ' '));
+  return short(clean(m[1].replace(/\n==+[^\n]*==+/g, ' ').replace(/\n+/g, ' ')));
+}
+function short(body) {                        // несколько первых фраз целиком
   let out = '';
   for (const s of body.match(/[^.!?…]+(?:[.!?…]+[»")]*|$)(?=\s|$)/g) || [body]) { if (out && (out + s).length > 340) break; out += s; }
   return out.trim().slice(0, 460);
