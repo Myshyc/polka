@@ -39,7 +39,8 @@ function fromWiki(p) {
   const first = clean(p.extract).replace(/^.*?\s[—–-]\s/, '').slice(0, 220);
   const desc = p.description || '';
   if (/disambig|значения/i.test(paren + desc)) return null;
-  const kinds = [paren, desc, first].map(kindOf).filter(Boolean);
+  const season = /сезон/i.test(paren);                          // статья о сезоне годится, если о самом сериале ничего не нашлось
+  const kinds = [season ? '' : paren, desc, first].map(kindOf).filter(Boolean);
   const kind = kinds.find(k => k !== 'genre') || (kinds.length ? 'book' : null);   // одно слово «драма» ничего не решает, смотрим дальше
   if (kind !== 'film' && kind !== 'book') return null;
   const name = p.title.replace(/\s*\([^)]*\)$/, ''), drop = t => (t || '').split(name).join(' '), max = new Date().getFullYear() + 3;
@@ -48,9 +49,9 @@ function fromWiki(p) {
   const th = p.thumbnail, wide = !!th && th.width > th.height * 1.15;
   const logo = wide && /\.(png|svg)/i.test(th.source);          // широкая png почти всегда логотип, а не обложка
   return {
-    id: 'w' + p.pageid, kind, label: labelOf(kind, paren + ' ' + desc || first), title: name,
+    id: 'w' + p.pageid, kind, label: labelOf(kind, (season ? desc : paren + ' ' + desc).trim() || first), title: name,
     year, by: clean((desc || first.split(/[.,;]/)[0]).replace(/\s*\(\d{4}[^)]*\)/g, '')).replace(/^./, c => c.toUpperCase()),
-    text: clean(p.extract), raw: norm((p.extract || '').slice(0, 260)), cover: th && !logo ? th.source.split('?')[0] : '',
+    text: clean(p.extract), season, raw: norm((p.extract || '').slice(0, 320)), cover: th && !logo ? th.source.split('?')[0] : '',
     url: 'https://ru.wikipedia.org/?curid=' + p.pageid, wide,
   };
 }
@@ -106,7 +107,8 @@ async function search(q, signal, onMore) {
   const olP = Promise.race([openLibrary(q, signal).catch(() => []), late]);
   const rank = a => a.map(it => ({ it, b: base(it, q) })).filter(x => x.b < 99)
     .map(x => ({ it: x.it, s: x.b + x.it.pos * 0.5 + (x.it.cover ? 0 : 3) + (x.it.id[0] === 'o' ? 8 : 0) }))
-    .sort((x, y) => x.s - y.s).slice(0, 14).map(x => x.it);
+    .sort((x, y) => x.s - y.s).map(x => x.it)
+    .filter((x, i, all) => !x.season || !all.some((y, j) => y !== x && y.kind === 'film' && norm(y.title) === norm(x.title) && (!y.season || j < i))).slice(0, 14);
   let items = [], err;
   try { items = await wiki(q, signal); } catch (e) { if (e.name === 'AbortError') throw e; err = e; }
   if (onMore && rank(items).length) onMore(rank(items));

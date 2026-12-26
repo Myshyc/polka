@@ -27,7 +27,7 @@ async function cloud() {
 async function save(it, status) {              // status: plan | done | null (убрать)
   const before = shelf.get(it.id);
   if (status) {
-    const { pos, raw, ...keep } = { ...it, ...before, status, at: Date.now() };
+    const { pos, raw, season, ...keep } = { ...it, ...before, status, at: Date.now() };
     shelf.set(it.id, keep);
     draw();
     try { await store.put(keep); } catch (e) { failed(it.id, before); return; }

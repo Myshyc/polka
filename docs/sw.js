@@ -1,5 +1,5 @@
 // Сеть первой, копия на случай без интернета. Данные полки здесь не хранятся.
-const C = 'polka-1', FILES = ['./', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
+const C = 'polka-2', FILES = ['./', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(clients.claim()));
 addEventListener('fetch', e => {
