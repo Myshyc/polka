@@ -32,6 +32,7 @@ h2{font-size:21px;line-height:1.2;letter-spacing:-.01em}
 #me.face{display:grid;place-items:center;width:44px;min-width:44px;font-size:15px;font-weight:600;color:#fff;background:radial-gradient(circle,#4a3a80 16px,transparent 16.5px);margin-right:-6px}
 
 .cover{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;background:var(--fill);border-radius:8px;transition:opacity .3s}
+.cover{outline:1px solid #ffffff12;outline-offset:-1px}
 .cover.soft{opacity:0}
 .drawn{display:flex;flex-direction:column;justify-content:space-between;padding:9%;overflow:hidden;container-type:inline-size}
 .drawn b{font:600 clamp(12px,12.5cqw,26px)/1.2 ui-serif,'New York',Georgia,serif;overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
@@ -55,7 +56,8 @@ svg.fill{fill:currentColor}
 .reel .thumb{flex:none;width:var(--w);scroll-snap-align:center;scroll-snap-stop:always;transform:scale(.88);opacity:.5;transition:transform .32s var(--out),opacity .32s}
 .reel .thumb.on{transform:none;opacity:1}
 .reel .thumb.on:active{transform:scale(.97)}
-.reel .cover{border-radius:12px}
+.reel{align-items:center;min-height:calc(var(--w)*1.5 + 20px)}
+.reel .cover{border-radius:12px;aspect-ratio:var(--r,2/3)}
 .info{text-align:center;min-height:146px}
 .in{animation:rise .28s var(--out)}
 .info h3{font-size:23px;line-height:1.2;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word}
@@ -130,7 +132,7 @@ dialog::backdrop{background:#000000a8}
 #sheet>:not(.glow,.x){position:relative}
 .x{position:absolute;z-index:2;right:8px;top:8px;width:44px;height:44px;text-align:center;font-size:26px;line-height:1;color:#ffffffc7}
 .big{width:min(46%,190px);margin:10px auto 18px}
-.big .cover{border-radius:12px}
+.big .cover{border-radius:12px;aspect-ratio:var(--r,2/3)}
 #sheet h2{font-size:24px;overflow-wrap:break-word;text-wrap:balance}
 #sheet .meta{margin-top:5px;color:#c9c9d0}
 #sheet .marks{background:#ffffff17;margin-top:20px}
@@ -458,7 +460,7 @@ function cover(it, now) {                       // now: без плавного 
   img.onerror = () => img.replaceWith(drawn(it));
   img.onload = () => {
     img.classList.remove('soft');
-    if (!google || hires.has(it.cover)) return;
+    if (!google || hires.has(it.cover)) { img.style.setProperty('--r', Math.max(.6, Math.min(.8, img.naturalWidth / img.naturalHeight))); return; }   // на большом постере обложка в своих пропорциях, без обрезки
     // маленькая уже видна, пробуем большую
     const tries = [it.cover.replace('zoom=1', 'zoom=3'), it.cover.replace('/books/content', '/books/publisher/content') + '&fife=w480-h720'];
     const next = () => {

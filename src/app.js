@@ -60,7 +60,7 @@ function cover(it, now) {                       // now: без плавного 
   img.onerror = () => img.replaceWith(drawn(it));
   img.onload = () => {
     img.classList.remove('soft');
-    if (!google || hires.has(it.cover)) return;
+    if (!google || hires.has(it.cover)) { img.style.setProperty('--r', Math.max(.6, Math.min(.8, img.naturalWidth / img.naturalHeight))); return; }   // на большом постере обложка в своих пропорциях, без обрезки
     // маленькая уже видна, пробуем большую
     const tries = [it.cover.replace('zoom=1', 'zoom=3'), it.cover.replace('/books/content', '/books/publisher/content') + '&fife=w480-h720'];
     const next = () => {
