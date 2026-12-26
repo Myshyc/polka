@@ -53,9 +53,9 @@ function marks(it) {
   const now = shelf.get(it.id)?.status;
   return el('div', { className: 'marks' }, ...['plan', 'now', 'done'].map(st => { const b = el('button', { type: 'button', textContent: WORDS[it.kind][st], onclick: () => save(it, now === st ? null : st) }); b.setAttribute('aria-pressed', now === st); return b; }));
 }
-const meta = it => [it.label, it.year].filter(Boolean).join(', ') + (it.id[0] === 'o' && it.by ? '. ' + it.by : '');
+const meta = it => [it.label, it.year].filter(Boolean).join(', ') + ('og'.includes(it.id[0]) && it.by ? '. ' + it.by : '');
 // «Дюна» — фантастический фильм… → Фантастический фильм… (название и так написано строкой выше)
-const about = it => (it.plot || it.text || (it.id[0] === 'o' ? '' : it.by) || '').replace(/^«[^»]{1,90}»[^—]{0,120}? — (?=[а-яё])/, '').replace(/^[а-яё]/, c => c.toUpperCase());
+const about = it => (it.plot || it.text || ('og'.includes(it.id[0]) ? '' : it.by) || '').replace(/^«[^»]{1,90}»[^—]{0,120}? — (?=[а-яё])/, '').replace(/^[а-яё]/, c => c.toUpperCase());
 function card(it) {
   const t = about(it), text = t && el('p', { className: 'text clamp', textContent: t, onclick: e => e.currentTarget.classList.toggle('clamp') });
   return el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), text), marks(it));
@@ -91,10 +91,10 @@ function openSheet(id) { opened = shelf.get(id); drawSheet(); $('sheet').showMod
 function drawSheet() {
   if (!opened) return;
   const it = shelf.get(opened.id) || opened, d = $('sheet'), close = () => d.close();
-  const t = about(it), wiki = it.id[0] === 'w';
-  d.replaceChildren(el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), t !== it.by && it.by && it.id[0] !== 'o' && el('p', { className: 'meta', textContent: it.by })), marks(it)),
+  const t = about(it);
+  d.replaceChildren(el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), t !== it.by && it.by && !'og'.includes(it.id[0]) && el('p', { className: 'meta', textContent: it.by })), marks(it)),
     ...[t].filter(Boolean).map(x => el('p', { className: 'text', textContent: x })),
-    el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && el('a', { href: it.url, target: '_blank', rel: 'noopener', textContent: wiki ? 'Открыть в Википедии' : 'Открыть в Open Library' }), shelf.has(it.id) && el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', onclick: () => { close(); save(it, null); } }), el('button', { type: 'button', textContent: 'Закрыть', onclick: close })].filter(Boolean)));
+    el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && el('a', { href: it.url, target: '_blank', rel: 'noopener', textContent: { w: 'Открыть в Википедии', g: 'Открыть в Google Книгах' }[it.id[0]] || 'Открыть в Open Library' }), shelf.has(it.id) && el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', onclick: () => { close(); save(it, null); } }), el('button', { type: 'button', textContent: 'Закрыть', onclick: close })].filter(Boolean)));
 }
 $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').close(); };
 $('sheet').onclose = () => { opened = null; };

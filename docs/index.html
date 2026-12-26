@@ -185,6 +185,25 @@ async function openLibrary(q, signal) {
       text: '', cover: cover ? `https://covers.openlibrary.org/b/id/${cover}-M.jpg` : '', url: 'https://openlibrary.org' + b.key };
   });
 }
+// Google Книги: русские книги, которых нет в Википедии. Ходим через свою функцию, ключ остаётся на сервере.
+const BOOKS = 'https://jvcfsjpzrltcvlbjmorx.supabase.co', ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp2Y2ZzanB6cmx0Y3ZsYmptb3J4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgyOTYwNzAsImV4cCI6MjExMzg3MjA3MH0.wuIHfKc6hfP3GOPcWmaFh6O24pwAUXxB_TEX0zkn7kc';
+const RETELL = /(?<![а-яё])(кратк|саммари|пересказ|конспект|выжимк|шпаргалк|по мотивам|рабочая тетрадь)|summary|workbook/i;
+async function googleBooks(q, signal) {
+  if (!BOOKS.startsWith('https')) return [];
+  const r = await fetch(BOOKS + '/functions/v1/books?q=' + encodeURIComponent(q.toLowerCase()), { signal, headers: { Authorization: 'Bearer ' + ANON } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const best = new Map();
+  for (const b of (await r.json()).items || []) {
+    const head = b.title.split(/[.:]\s/)[0].trim(), title = head.length > 3 ? head : b.title, by = b.by.join(', ');
+    if (!b.cover || !by || !RETELL.test(q) && RETELL.test(b.title + ' ' + b.sub + ' ' + b.text.slice(0, 200))) continue;
+    // одна книга в разных изданиях: берём то, у которого есть оценки, а автор похож на человека
+    const w = b.rated * 10 + (b.by.some(a => /\s/.test(a)) ? 5 : 0) + (b.text ? 2 : 0), k = norm(title);
+    if (best.has(k) && best.get(k).w >= w) continue;
+    best.set(k, { w, id: 'g' + b.id, kind: 'book', label: 'Книга', title, alt: b.title, year: b.year, by, text: clean(b.text).replace(/\s\S*$/, m => b.text.length >= 700 ? '…' : m),
+      cover: `https://books.google.com/books/content?id=${encodeURIComponent(b.id)}&printsec=frontcover&img=1&zoom=1`, url: 'https://books.google.com/books?id=' + encodeURIComponent(b.id) });
+  }
+  return [...best.values()].map(({ w, ...b }) => b);
+}
 function dice(a, b) {                         // похожесть по парам букв, чтобы прощать опечатки
   const g = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
   const x = g(a), y = g(b); let n = 0;
@@ -197,7 +216,7 @@ function base(it, q) {
   if (it.raw && (/[a-z]{3}/.test(n) || n.includes(' ')) && (' ' + it.raw + ' ').includes(' ' + n + ' ')) return 3;   // оригинальное или второе название
   if (t.startsWith(n)) return 6;
   if ((' ' + t + ' ').includes(' ' + n + ' ')) return 9;
-  const all = it.id[0] === 'o' ? t + ' ' + norm(it.by) : t;    // «atomic habits clear»: название вместе с автором
+  const all = 'og'.includes(it.id[0]) ? t + ' ' + norm(it.by) : t;    // «atomic habits clear»: название вместе с автором
   if (n.split(' ').every(x => all.includes(x))) return 11;
   return dice(t, n) >= 0.55 ? 12 : 99;
 }
@@ -206,15 +225,17 @@ async function search(q, signal, onMore) {
   // Open Library иногда думает 5–8 секунд: ждём честно, а найденное в Википедии показываем сразу
   let olErr = false;
   const late = new Promise((_, no) => setTimeout(no, 15000, new Error('timeout')));
+  const ru = /[а-яё]/i.test(q);
   const olP = Promise.race([openLibrary(q, signal), late]).catch(() => { olErr = true; return []; });
+  const gP = ru ? Promise.race([googleBooks(q, signal), late]).catch(() => []) : [];
   const rank = a => a.map(it => ({ it, b: base(it, q) })).filter(x => x.b < 99)
-    .map(x => ({ it: x.it, s: x.b + x.it.pos * 0.5 + (x.it.cover ? 0 : 3) + (x.it.id[0] === 'o' ? 8 : 0) }))
+    .map(x => ({ it: x.it, s: x.b + x.it.pos * 0.5 + (x.it.cover ? 0 : 3) + ({ o: 8, g: 9 }[x.it.id[0]] || 0) }))
     .sort((x, y) => x.s - y.s).map(x => x.it)
     .filter((x, i, all) => !x.season || !all.some((y, j) => y !== x && y.kind === 'film' && norm(y.title) === norm(x.title) && (!y.season || j < i))).slice(0, 14);
   let items = [], err;
   try { items = await wiki(q, signal); } catch (e) { if (e.name === 'AbortError') throw e; err = e; }
   if (onMore && rank(items).length) onMore(rank(items));
-  const ol = await olP;
+  const [ol, g] = await Promise.all([olP, gP]);
   if (err && !ol.length) throw err;
   let extra = 0;
   ol.forEach((b, i) => {
@@ -222,6 +243,13 @@ async function search(q, signal, onMore) {
     const same = items.find(w => w.kind === 'book' && [norm(b.title), norm(b.alt)].includes(norm(w.title)));
     if (same) { if ((!same.cover || same.wide) && b.cover) { same.cover = b.cover; same.wide = false; } return; }
     if (b.cover && b.by && base(b, q) <= 11 && !items.some(x => x.id[0] === 'o' && norm(x.title) === norm(b.title)) && extra++ < 4) items.push(b);
+  });
+  let more = 0;
+  g.forEach((b, i) => {
+    b.pos = i;
+    const same = items.find(x => x.kind === 'book' && norm(x.title) === norm(b.title));
+    if (same) { if (same.id[0] === 'o' && !same.text) same.text = b.text; if (!same.cover || same.wide) { same.cover = b.cover; same.wide = false; } return; }
+    if (base(b, q) <= 11 && more++ < 4) items.push(b);
   });
   const out = rank(items);
   if (!out.length && olErr) throw new Error('books');       // книги не ответили: это не «ничего не нашлось»
@@ -301,9 +329,9 @@ function marks(it) {
   const now = shelf.get(it.id)?.status;
   return el('div', { className: 'marks' }, ...['plan', 'now', 'done'].map(st => { const b = el('button', { type: 'button', textContent: WORDS[it.kind][st], onclick: () => save(it, now === st ? null : st) }); b.setAttribute('aria-pressed', now === st); return b; }));
 }
-const meta = it => [it.label, it.year].filter(Boolean).join(', ') + (it.id[0] === 'o' && it.by ? '. ' + it.by : '');
+const meta = it => [it.label, it.year].filter(Boolean).join(', ') + ('og'.includes(it.id[0]) && it.by ? '. ' + it.by : '');
 // «Дюна» — фантастический фильм… → Фантастический фильм… (название и так написано строкой выше)
-const about = it => (it.plot || it.text || (it.id[0] === 'o' ? '' : it.by) || '').replace(/^«[^»]{1,90}»[^—]{0,120}? — (?=[а-яё])/, '').replace(/^[а-яё]/, c => c.toUpperCase());
+const about = it => (it.plot || it.text || ('og'.includes(it.id[0]) ? '' : it.by) || '').replace(/^«[^»]{1,90}»[^—]{0,120}? — (?=[а-яё])/, '').replace(/^[а-яё]/, c => c.toUpperCase());
 function card(it) {
   const t = about(it), text = t && el('p', { className: 'text clamp', textContent: t, onclick: e => e.currentTarget.classList.toggle('clamp') });
   return el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), text), marks(it));
@@ -339,10 +367,10 @@ function openSheet(id) { opened = shelf.get(id); drawSheet(); $('sheet').showMod
 function drawSheet() {
   if (!opened) return;
   const it = shelf.get(opened.id) || opened, d = $('sheet'), close = () => d.close();
-  const t = about(it), wiki = it.id[0] === 'w';
-  d.replaceChildren(el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), t !== it.by && it.by && it.id[0] !== 'o' && el('p', { className: 'meta', textContent: it.by })), marks(it)),
+  const t = about(it);
+  d.replaceChildren(el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), t !== it.by && it.by && !'og'.includes(it.id[0]) && el('p', { className: 'meta', textContent: it.by })), marks(it)),
     ...[t].filter(Boolean).map(x => el('p', { className: 'text', textContent: x })),
-    el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && el('a', { href: it.url, target: '_blank', rel: 'noopener', textContent: wiki ? 'Открыть в Википедии' : 'Открыть в Open Library' }), shelf.has(it.id) && el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', onclick: () => { close(); save(it, null); } }), el('button', { type: 'button', textContent: 'Закрыть', onclick: close })].filter(Boolean)));
+    el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && el('a', { href: it.url, target: '_blank', rel: 'noopener', textContent: { w: 'Открыть в Википедии', g: 'Открыть в Google Книгах' }[it.id[0]] || 'Открыть в Open Library' }), shelf.has(it.id) && el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', onclick: () => { close(); save(it, null); } }), el('button', { type: 'button', textContent: 'Закрыть', onclick: close })].filter(Boolean)));
 }
 $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').close(); };
 $('sheet').onclose = () => { opened = null; };

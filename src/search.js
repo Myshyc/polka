@@ -92,6 +92,25 @@ async function openLibrary(q, signal) {
       text: '', cover: cover ? `https://covers.openlibrary.org/b/id/${cover}-M.jpg` : '', url: 'https://openlibrary.org' + b.key };
   });
 }
+// Google Книги: русские книги, которых нет в Википедии. Ходим через свою функцию, ключ остаётся на сервере.
+const BOOKS = '/*PROJECT_URL*/', ANON = '/*PROJECT_ANON*/';
+const RETELL = /(?<![а-яё])(кратк|саммари|пересказ|конспект|выжимк|шпаргалк|по мотивам|рабочая тетрадь)|summary|workbook/i;
+async function googleBooks(q, signal) {
+  if (!BOOKS.startsWith('https')) return [];
+  const r = await fetch(BOOKS + '/functions/v1/books?q=' + encodeURIComponent(q.toLowerCase()), { signal, headers: { Authorization: 'Bearer ' + ANON } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const best = new Map();
+  for (const b of (await r.json()).items || []) {
+    const head = b.title.split(/[.:]\s/)[0].trim(), title = head.length > 3 ? head : b.title, by = b.by.join(', ');
+    if (!b.cover || !by || !RETELL.test(q) && RETELL.test(b.title + ' ' + b.sub + ' ' + b.text.slice(0, 200))) continue;
+    // одна книга в разных изданиях: берём то, у которого есть оценки, а автор похож на человека
+    const w = b.rated * 10 + (b.by.some(a => /\s/.test(a)) ? 5 : 0) + (b.text ? 2 : 0), k = norm(title);
+    if (best.has(k) && best.get(k).w >= w) continue;
+    best.set(k, { w, id: 'g' + b.id, kind: 'book', label: 'Книга', title, alt: b.title, year: b.year, by, text: clean(b.text).replace(/\s\S*$/, m => b.text.length >= 700 ? '…' : m),
+      cover: `https://books.google.com/books/content?id=${encodeURIComponent(b.id)}&printsec=frontcover&img=1&zoom=1`, url: 'https://books.google.com/books?id=' + encodeURIComponent(b.id) });
+  }
+  return [...best.values()].map(({ w, ...b }) => b);
+}
 function dice(a, b) {                         // похожесть по парам букв, чтобы прощать опечатки
   const g = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
   const x = g(a), y = g(b); let n = 0;
@@ -104,7 +123,7 @@ function base(it, q) {
   if (it.raw && (/[a-z]{3}/.test(n) || n.includes(' ')) && (' ' + it.raw + ' ').includes(' ' + n + ' ')) return 3;   // оригинальное или второе название
   if (t.startsWith(n)) return 6;
   if ((' ' + t + ' ').includes(' ' + n + ' ')) return 9;
-  const all = it.id[0] === 'o' ? t + ' ' + norm(it.by) : t;    // «atomic habits clear»: название вместе с автором
+  const all = 'og'.includes(it.id[0]) ? t + ' ' + norm(it.by) : t;    // «atomic habits clear»: название вместе с автором
   if (n.split(' ').every(x => all.includes(x))) return 11;
   return dice(t, n) >= 0.55 ? 12 : 99;
 }
@@ -113,15 +132,17 @@ async function search(q, signal, onMore) {
   // Open Library иногда думает 5–8 секунд: ждём честно, а найденное в Википедии показываем сразу
   let olErr = false;
   const late = new Promise((_, no) => setTimeout(no, 15000, new Error('timeout')));
+  const ru = /[а-яё]/i.test(q);
   const olP = Promise.race([openLibrary(q, signal), late]).catch(() => { olErr = true; return []; });
+  const gP = ru ? Promise.race([googleBooks(q, signal), late]).catch(() => []) : [];
   const rank = a => a.map(it => ({ it, b: base(it, q) })).filter(x => x.b < 99)
-    .map(x => ({ it: x.it, s: x.b + x.it.pos * 0.5 + (x.it.cover ? 0 : 3) + (x.it.id[0] === 'o' ? 8 : 0) }))
+    .map(x => ({ it: x.it, s: x.b + x.it.pos * 0.5 + (x.it.cover ? 0 : 3) + ({ o: 8, g: 9 }[x.it.id[0]] || 0) }))
     .sort((x, y) => x.s - y.s).map(x => x.it)
     .filter((x, i, all) => !x.season || !all.some((y, j) => y !== x && y.kind === 'film' && norm(y.title) === norm(x.title) && (!y.season || j < i))).slice(0, 14);
   let items = [], err;
   try { items = await wiki(q, signal); } catch (e) { if (e.name === 'AbortError') throw e; err = e; }
   if (onMore && rank(items).length) onMore(rank(items));
-  const ol = await olP;
+  const [ol, g] = await Promise.all([olP, gP]);
   if (err && !ol.length) throw err;
   let extra = 0;
   ol.forEach((b, i) => {
@@ -129,6 +150,13 @@ async function search(q, signal, onMore) {
     const same = items.find(w => w.kind === 'book' && [norm(b.title), norm(b.alt)].includes(norm(w.title)));
     if (same) { if ((!same.cover || same.wide) && b.cover) { same.cover = b.cover; same.wide = false; } return; }
     if (b.cover && b.by && base(b, q) <= 11 && !items.some(x => x.id[0] === 'o' && norm(x.title) === norm(b.title)) && extra++ < 4) items.push(b);
+  });
+  let more = 0;
+  g.forEach((b, i) => {
+    b.pos = i;
+    const same = items.find(x => x.kind === 'book' && norm(x.title) === norm(b.title));
+    if (same) { if (same.id[0] === 'o' && !same.text) same.text = b.text; if (!same.cover || same.wide) { same.cover = b.cover; same.wide = false; } return; }
+    if (base(b, q) <= 11 && more++ < 4) items.push(b);
   });
   const out = rank(items);
   if (!out.length && olErr) throw new Error('books');       // книги не ответили: это не «ничего не нашлось»
