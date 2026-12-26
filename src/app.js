@@ -52,17 +52,20 @@ function drawn(it) {
   n.style.background = CLOTH[h % CLOTH.length]; return n;
 }
 const hires = new Map();
-const imgSrc = it => hires.get(it.cover) || it.cover.replace(/(covers\.openlibrary\.org\/b\/id\/\d+)-M/, '$1-L');
-function cover(it, now) {                       // now: без плавного проявления, картинка уже в памяти
+const light = src => src.replace(/(static\.tvmaze\.com\/uploads\/images\/)original_untouched/, '$1medium_portrait');   // у TVmaze есть лёгкая копия постера
+const imgSrc = it => hires.get(it.cover) || light(it.cover).replace(/(covers\.openlibrary\.org\/b\/id\/\d+)-M/, '$1-L');
+function cover(it, now, small) {                // small: хватит лёгкой картинки; now: без плавного проявления, картинка уже в памяти
   if (!it.cover || inClaude) return drawn(it);
   const google = /books\.google\.com\/books\/content/.test(it.cover);
   const img = el('img', { className: now ? 'cover' : 'cover soft', alt: '', decoding: now ? 'sync' : 'async', draggable: false });
   img.onerror = () => img.replaceWith(drawn(it));
   img.onload = () => {
     img.classList.remove('soft');
-    if (!google || hires.has(it.cover)) { img.style.setProperty('--r', Math.max(.6, Math.min(.8, img.naturalWidth / img.naturalHeight))); return; }   // на большом постере обложка в своих пропорциях, без обрезки
+    if (!google || hires.has(it.cover)) img.style.setProperty('--r', Math.max(.6, Math.min(.8, img.naturalWidth / img.naturalHeight)));   // на большом постере обложка в своих пропорциях, без обрезки
+    const heavy = light(it.cover) !== it.cover;
+    if (hires.has(it.cover) || !google && (!heavy || small)) return;
     // маленькая уже видна, пробуем большую
-    const tries = [it.cover.replace('zoom=1', 'zoom=3'), it.cover.replace('/books/content', '/books/publisher/content') + '&fife=w480-h720'];
+    const tries = heavy ? [it.cover] : [it.cover.replace('zoom=1', 'zoom=3'), it.cover.replace('/books/content', '/books/publisher/content') + '&fife=w480-h720'];
     const next = () => {
       const src = tries.shift();
       if (!src) { hires.set(it.cover, it.cover); return; }
@@ -116,7 +119,7 @@ let cards = new Map(), stale = false;
 function card(it) {
   const key = it.cover + it.year + about(it).length, had = cards.get(it.id);
   if (had?.key === key) return had.node;
-  const pic = el('button', { type: 'button', className: 'pic', ariaLabel: 'Подробнее: ' + it.title, onclick: () => openSheet(it, pic) }, cover(it));
+  const pic = el('button', { type: 'button', className: 'pic', ariaLabel: 'Подробнее: ' + it.title, onclick: () => openSheet(it, pic) }, cover(it, false, true));
   const words = el('div', { className: 'words', onclick: () => openSheet(it, pic) }, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), about(it) && el('p', { className: 'text clamp', textContent: about(it) }));
   const node = el('article', { className: 'item' }, pic, words, marks(it));
   cards.set(it.id, { key, node }); return node;
@@ -162,7 +165,7 @@ function hero(list, fresh) {
     const it = list[n]; heroAt[tab] = it.id;
     [...reel.children].forEach((c, i) => c.classList.toggle('on', i === n));
     if (dots) [...dots.children].forEach((c, i) => c.classList.toggle('on', i === n));
-    const lamp = it.cover && !inClaude ? el('img', { src: it.cover, alt: '' }) : el('span');
+    const lamp = it.cover && !inClaude ? el('img', { src: light(it.cover), alt: '' }) : el('span');
     if (!it.cover) lamp.style.background = drawn(it).style.background;
     [...glow.children].forEach(o => { o.classList.remove('on'); setTimeout(() => o.remove(), 700); });
     glow.append(lamp); requestAnimationFrame(() => requestAnimationFrame(() => lamp.classList.add('on')));
@@ -236,7 +239,7 @@ function drawMe() {
     const list = doneList(kind), n = list.length;
     return el('button', { type: 'button', className: 'total', disabled: !n, onclick: () => go(hash) },
       el('b', { textContent: n }), el('span', { className: 'what' }, WORDS[kind].done, n ? icon('next') : ''),
-      n ? el('span', { className: 'fan', ariaHidden: 'true' }, ...list.slice(0, 3).map(i => { const id = 'fan' + i.id, had = nodes.get(id); if (had?.key === i.cover) return had.node; const node = el('span', {}, cover(i)); nodes.set(id, { key: i.cover, node }); return node; })) : '');
+      n ? el('span', { className: 'fan', ariaHidden: 'true' }, ...list.slice(0, 3).map(i => { const id = 'fan' + i.id, had = nodes.get(id); if (had?.key === i.cover) return had.node; const node = el('span', {}, cover(i, false, true)); nodes.set(id, { key: i.cover, node }); return node; })) : '');
   };
   const who = me ? [el('p', { className: 'who' }, el('i', { textContent: (me.email || 'A')[0].toUpperCase() }), el('span', { textContent: me.email }))] : [];
   const note = accNote || (me ? 'Полка сохраняется в аккаунте. Войди с ним на другом устройстве, и она появится там.' : canSignIn ? 'Войди, и полка будет одна на всех твоих устройствах. То, что уже отмечено здесь, перейдёт в аккаунт.' : '');
@@ -287,7 +290,7 @@ function drawSheet(first) {
   if (!opened) return;
   const it = shelf.get(opened.id) || opened, t = about(it);
   if (!first) { sheet.querySelectorAll('.marks').forEach(paint); const p = sheet.querySelector('.story'); if (p && t) p.textContent = t; const d = sheet.querySelector('.del'); if (d) d.hidden = !shelf.has(it.id); return; }
-  const lamp = it.cover && !inClaude ? el('img', { src: it.cover, alt: '', className: 'on' }) : el('span', { className: 'on' });
+  const lamp = it.cover && !inClaude ? el('img', { src: light(it.cover), alt: '', className: 'on' }) : el('span', { className: 'on' });
   if (!it.cover) lamp.style.background = drawn(it).style.background;
   const link = (href, textContent) => el('a', { href, target: '_blank', rel: 'noopener', textContent });
   sheet.replaceChildren(el('div', { className: 'glow', ariaHidden: 'true' }, lamp), el('button', { type: 'button', className: 'x', ariaLabel: 'Закрыть', textContent: '×', onclick: closeSheet }),
