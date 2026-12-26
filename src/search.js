@@ -34,6 +34,23 @@ async function getJSON(url, signal) {
 }
 const PROPS = 'redirects=1&prop=pageimages|description|extracts&piprop=thumbnail&pithumbsize=330&pilicense=any&pilimit=20&exintro=1&explaintext=1&exsentences=3&exlimit=20&';
 
+// «Клан Сопрано» (англ. The Sopranos) → The Sopranos
+const original = t => (/\((?:[^()]*?[\s;,(])?англ\.\s*([^,;()\n]+)/.exec((t || '').slice(0, 400)) || [])[1]?.trim() || '';
+// Постер сериала: в Википедии у сериалов часто только логотип, поэтому берём с TVmaze. Название и год должны совпасть.
+async function tvPoster(it, signal) {
+  let name = it.orig;
+  if (!name && it.id[0] === 'w') {
+    const d = await getJSON(WIKI + 'prop=extracts&exintro=1&explaintext=1&exsentences=2&pageids=' + parseInt(it.id.slice(1)), signal);
+    name = original(d.query?.pages?.[0]?.extract);
+  }
+  if (!name) return null;
+  const r = await fetch('https://api.tvmaze.com/singlesearch/shows?q=' + encodeURIComponent(name), { signal });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const s = await r.json(), year = (s.premiered || '').slice(0, 4);
+  if (dice(norm(s.name), norm(name)) < 0.8 || it.year && year && Math.abs(it.year - year) > 1) return null;
+  return { cover: s.image?.original || '', year, coverUrl: s.url };
+}
 function fromWiki(p) {
   const paren = (/\(([^)]*)\)$/.exec(p.title) || [])[1] || '';
   const first = clean(p.extract).replace(/^.*?\s[—–-]\s/, '').slice(0, 220);
@@ -52,7 +69,7 @@ function fromWiki(p) {
     id: 'w' + p.pageid, kind, label: labelOf(kind, (season ? desc : paren + ' ' + desc).trim() || first), title: name,
     year, by: clean((desc || first.split(/[.,;]/)[0]).replace(/\s*\(\d{4}[^)]*\)/g, '')).replace(/^./, c => c.toUpperCase()),
     text: clean(p.extract), season, raw: norm((p.extract || '').slice(0, 320)), cover: th && !logo ? th.source.split('?')[0] : '',
-    url: 'https://ru.wikipedia.org/?curid=' + p.pageid, wide,
+    url: 'https://ru.wikipedia.org/?curid=' + p.pageid, wide, orig: original(p.extract),
   };
 }
 async function wiki(q, signal) {

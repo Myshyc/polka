@@ -4,7 +4,10 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 const inClaude = !!(window.claude && window.claude.use);
 // три статуса: plan (в планах), now (в процессе), done (готово)
 const WORDS = { film: { plan: 'В планы', now: 'Смотрю', done: 'Просмотрено' }, book: { plan: 'В планы', now: 'Читаю', done: 'Прочитано' } };
-const SECTIONS = [['now', 'Сейчас', i => i.status === 'now'], ['plan', 'В планах', i => i.status === 'plan'], ['seen', 'Просмотрено', i => i.status === 'done' && i.kind === 'film'], ['read', 'Прочитано', i => i.status === 'done' && i.kind === 'book']];
+const SECTIONS = [['now', 'Сейчас'], ['plan', 'В планах'], ['done', { film: 'Просмотрено', book: 'Прочитано' }]];
+const TABS = [['film', 'Кино'], ['book', 'Книги']];
+let tab = localStorage.getItem('polka.tab') === 'book' ? 'book' : 'film';
+function setTab(k) { tab = k; localStorage.setItem('polka.tab', k); }
 let installHint = false, shelf = new Map(), found = [], state = 'idle', query = '', ctl, timer, customKind = 'film', store, ready = false;
 
 // ——— хранение: в браузере телефона, а внутри Claude в личной базе страницы ———
@@ -32,8 +35,9 @@ async function cloud() {
 async function save(it, status) {              // status: plan | now | done | null (убрать)
   const before = shelf.get(it.id);
   if (status) {
-    const { pos, raw, season, ...keep } = { ...it, ...before, status, at: Math.max(Date.now(), (before?.at || gone[it.id] || 0) + 1) };
+    const { pos, raw, season, wide, orig, ...keep } = { ...it, ...before, status, at: Math.max(Date.now(), (before?.at || gone[it.id] || 0) + 1) };
     shelf.set(it.id, keep);
+    setTab(keep.kind);                          // после отметки показываем ту половину полки, куда она попала
     draw();
     try { await store.put(keep); } catch (e) { failed(it.id, before); return; }
     if (!keep.plot && !inClaude) plot(keep).then(t => { const cur = shelf.get(it.id); if (t && cur) { cur.plot = t; store.put(cur); } }).catch(() => {});
@@ -43,10 +47,18 @@ function failed(id, before) { before ? shelf.set(id, before) : shelf.delete(id);
 
 // ——— обложка: настоящая, а если её нет, нарисованная ———
 function drawn(it) { return el('span', { className: 'cover drawn' }, el('b', { textContent: it.title }), el('i', { textContent: it.year || it.label })); }
+const hires = new Map();
 function cover(it) {
   if (!it.cover || inClaude) return drawn(it);
-  const img = el('img', { className: 'cover', src: it.cover, alt: '', loading: 'lazy', decoding: 'async' });
+  const sharp = it.cover.replace(/(covers\.openlibrary\.org\/b\/id\/\d+)-M/, '$1-L'), google = /books\.google\.com\/books\/content/.test(sharp);
+  const img = el('img', { className: 'cover', src: hires.get(it.cover) || sharp, alt: '', loading: 'lazy', decoding: 'async' });
   img.onerror = () => img.replaceWith(drawn(it));
+  if (google && !hires.has(it.cover)) img.onload = () => {   // большая обложка есть не у всех книг: вместо неё приходит заглушка других пропорций
+    img.onload = null;
+    const big = new Image(), a = img.naturalWidth / img.naturalHeight;
+    big.onload = () => { const ok = Math.abs(big.naturalWidth / big.naturalHeight - a) < 0.03 && big.naturalWidth > img.naturalWidth; hires.set(it.cover, ok ? big.src : it.cover); if (ok) img.src = big.src; };
+    big.src = it.cover.replace('zoom=1', 'zoom=3');
+  };
   return img;
 }
 function marks(it) {
@@ -77,13 +89,35 @@ function drawResults() {
   box.replaceChildren(...out);
 }
 const thumb = it => el('button', { type: 'button', ariaLabel: it.title, onclick: () => openSheet(it.id) }, cover(it));
+const named = it => { const b = thumb(it); b.append(el('span', { className: 'name', textContent: it.title }), el('span', { className: 'kind', textContent: [it.label, it.year].filter(Boolean).join(', ') })); return b; };
 function drawHome() {
-  const all = [...shelf.values()].sort((a, b) => b.at - a.at), box = $('home');
+  const box = $('home');
   if (!ready) return box.replaceChildren();
-  if (!all.length) return box.replaceChildren(el('p', { className: 'note', textContent: 'Здесь будут твои фильмы и книги. Начни с названия.' }));
-  const one = SECTIONS.find(x => '#' + x[0] === location.hash), list = one && all.filter(one[2]);
-  if (one && list.length) return box.replaceChildren(el('button', { type: 'button', className: 'back', textContent: '‹ Вся полка', onclick: () => { location.hash = ''; } }), el('div', { className: 'head' }, el('h2', { textContent: one[1] }), el('span', { textContent: list.length })), el('div', { className: 'grid' }, ...list.map(thumb)));
-  box.replaceChildren(...SECTIONS.map(([k, t, f]) => [k, t, all.filter(f)]).filter(x => x[2].length).map(([k, t, l]) => el('section', { className: 'sec ' + k }, el('button', { type: 'button', onclick: () => { location.hash = k; scrollTo(0, 0); } }, el('h2', { textContent: t }), el('span', { textContent: l.length + (l.length > 3 ? ' ›' : '') })), el('div', { className: 'row' }, ...l.slice(0, 15).map(thumb)))));
+  if (!shelf.size) return box.replaceChildren(el('p', { className: 'note', textContent: 'Здесь будут твои фильмы и книги. Начни с названия.' }));
+  const all = [...shelf.values()].filter(i => i.kind === tab).sort((a, b) => b.at - a.at);
+  const tabs = el('div', { className: 'tabs' }, ...TABS.map(([k, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => { setTab(k); if (location.hash) location.hash = ''; drawHome(); } }); b.setAttribute('aria-pressed', tab === k); return b; }));
+  const name = t => t[tab] || t, pick = (k, one) => k === 'now' ? named(one) : thumb(one);
+  const one = SECTIONS.find(x => '#' + x[0] === location.hash), list = one && all.filter(i => i.status === one[0]);
+  if (one && list.length) return box.replaceChildren(el('button', { type: 'button', className: 'back', textContent: '‹ Вся полка', onclick: () => { location.hash = ''; } }), el('div', { className: 'head' }, el('h2', { textContent: name(one[1]) }), el('span', { textContent: list.length })), el('div', { className: 'grid ' + one[0] }, ...list.map(i => pick(one[0], i))));
+  const secs = SECTIONS.map(([k, t]) => [k, name(t), all.filter(i => i.status === k)]).filter(x => x[2].length);
+  if (!secs.length) return box.replaceChildren(tabs, el('p', { className: 'note', textContent: tab === 'book' ? 'Книг пока нет. Начни с названия.' : 'Фильмов и сериалов пока нет. Начни с названия.' }));
+  box.replaceChildren(tabs, ...secs.map(([k, t, l]) => el('section', { className: 'sec ' + k }, el('button', { type: 'button', onclick: () => { location.hash = k; scrollTo(0, 0); } }, el('h2', { textContent: t }), el('span', { textContent: l.length + (l.length > 3 ? ' ›' : '') })), el('div', { className: 'row' }, ...l.slice(0, 15).map(i => pick(k, i))))));
+}
+// у сериалов без постера или года один раз спрашиваем TVmaze
+const SHOW = /сериал|аниме/i;
+let filling = false;
+async function fill() {
+  if (filling || inClaude) return; filling = true;
+  for (const it of [...shelf.values()].filter(i => i.kind === 'film' && SHOW.test(i.label) && !i.tv && (!i.cover || !i.year)).slice(0, 12)) {
+    try {
+      const p = await tvPoster(it), cur = shelf.get(it.id);
+      if (!cur) continue;
+      cur.tv = 1;
+      if (p) { cur.year ||= p.year; if (!cur.cover && p.cover) { cur.cover = p.cover; cur.coverUrl = p.coverUrl; } }
+      await store.put(cur); draw();
+    } catch { break; }
+  }
+  filling = false;
 }
 addEventListener('hashchange', drawHome);
 let opened;
@@ -94,7 +128,7 @@ function drawSheet() {
   const t = about(it);
   d.replaceChildren(el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), t !== it.by && it.by && !'og'.includes(it.id[0]) && el('p', { className: 'meta', textContent: it.by })), marks(it)),
     ...[t].filter(Boolean).map(x => el('p', { className: 'text', textContent: x })),
-    el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && el('a', { href: it.url, target: '_blank', rel: 'noopener', textContent: { w: 'Открыть в Википедии', g: 'Открыть в Google Книгах' }[it.id[0]] || 'Открыть в Open Library' }), shelf.has(it.id) && el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', onclick: () => { close(); save(it, null); } }), el('button', { type: 'button', textContent: 'Закрыть', onclick: close })].filter(Boolean)));
+    el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && el('a', { href: it.url, target: '_blank', rel: 'noopener', textContent: { w: 'Открыть в Википедии', g: 'Открыть в Google Книгах' }[it.id[0]] || 'Открыть в Open Library' }), it.coverUrl && el('a', { href: it.coverUrl, target: '_blank', rel: 'noopener', textContent: 'Постер с TVmaze' }), shelf.has(it.id) && el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', onclick: () => { close(); save(it, null); } }), el('button', { type: 'button', textContent: 'Закрыть', onclick: close })].filter(Boolean)));
 }
 $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').close(); };
 $('sheet').onclose = () => { opened = null; };
@@ -118,7 +152,9 @@ async function run() {
     if (ctl !== c) return; found = r; state = 'ok';
   } catch (e) { if (ctl !== c || e.name === 'AbortError') return; found = []; state = 'error'; }
   drawResults();
-  if (inClaude) return;                        // у книг из Open Library описание лежит отдельно, догружаем
+  if (inClaude) return;
+  for (const it of found.filter(x => x.kind === 'film' && SHOW.test(x.label) && !x.cover).slice(0, 4)) tvPoster(it, c.signal).then(p => { if (p?.cover && ctl === c) { it.cover = p.cover; it.coverUrl = p.coverUrl; it.year ||= p.year; drawResults(); } }).catch(() => {});
+  // у книг из Open Library описание лежит отдельно, догружаем
   for (const it of found.filter(x => x.id[0] === 'o' && !x.text)) plot(it).then(t => { if (t && ctl === c) { it.text = t; drawResults(); } }).catch(() => {});
 }
 function typed(now) {
@@ -152,12 +188,13 @@ async function merge() {                        // по каждой вещи п
   }
   for (const it of shelf.values()) {
     const r = seen.get(it.id);
-    if (!r || it.at > r.at || (it.at === r.at && it.plot && !r.data?.plot)) { const { id, status, at, ...data } = it; up.push({ id, status, at, data }); }
+    if (!r || it.at > r.at || (it.at === r.at && (it.plot && !r.data?.plot || it.tv && !r.data?.tv))) { const { id, status, at, ...data } = it; up.push({ id, status, at, data }); }
   }
   for (const [id, at] of Object.entries(gone)) if (seen.has(id) && at > seen.get(id).at) up.push({ id, status: 'gone', at, data: {} });
   local.save(); local.saveGone(); localStorage.setItem('polka.owner', who.id);
   draw();
   if (up.length) await a.push(up);
+  fill();
 }
 function drawAccount() {
   const b = $('me'); b.hidden = !me && !canSignIn; b.textContent = me ? 'Аккаунт' : 'Войти';
@@ -211,7 +248,8 @@ if (inClaude) {
 } else {
   await local.open(load);
   startAccount();
+  fill();
   const ios = /iPhone|iPad/.test(navigator.userAgent), app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  if (ios && !app) { installHint = true; $('hint').hidden = false; $('hint').textContent = 'Добавь Shelfie на экран «Домой» и открывай оттуда: у значка свой список, отдельный от Safari.'; }
+  if (ios && !app) { installHint = true; $('hint').hidden = false; $('hint').textContent = 'Добавь Shelfie на экран «Домой», чтобы открывать как приложение. Войди там через Google, и полка появится.'; }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
