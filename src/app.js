@@ -5,10 +5,9 @@ const inClaude = !!(window.claude && window.claude.use);
 // три статуса: plan (в планах), now (в процессе), done (готово)
 const WORDS = { film: { plan: 'В планы', now: 'Смотрю', done: 'Просмотрено' }, book: { plan: 'В планы', now: 'Читаю', done: 'Прочитано' } };
 const SECTIONS = [['now', 'Сейчас'], ['plan', 'В планах'], ['done', { film: 'Просмотрено', book: 'Прочитано' }]];
-const TABS = [['film', 'Кино'], ['book', 'Книги']];
 let tab = localStorage.getItem('polka.tab') === 'book' ? 'book' : 'film';
 function setTab(k) { tab = k; localStorage.setItem('polka.tab', k); }
-let installHint = false, shelf = new Map(), found = [], state = 'idle', query = '', ctl, timer, customKind = 'film', store, ready = false;
+let shelf = new Map(), found = [], state = 'idle', query = '', ctl, timer, customKind = 'film', store, ready = false;
 
 // ——— хранение: в браузере телефона, а внутри Claude в личной базе страницы ———
 const KEY = 'polka.v1';
@@ -37,24 +36,32 @@ async function save(it, status) {              // status: plan | now | done | nu
   if (status) {
     const { pos, raw, season, wide, orig, ...keep } = { ...it, ...before, status, at: Math.max(Date.now(), (before?.at || gone[it.id] || 0) + 1) };
     shelf.set(it.id, keep);
-    setTab(keep.kind);                          // после отметки показываем ту половину полки, куда она попала
+    if (view === 'search') setTab(keep.kind);   // из поиска вернёмся в тот раздел, куда попала отметка
     draw();
     try { await store.put(keep); } catch (e) { failed(it.id, before); return; }
     if (!keep.plot && !inClaude) plot(keep).then(t => { const cur = shelf.get(it.id); if (t && cur) { cur.plot = t; store.put(cur); } }).catch(() => {});
   } else { shelf.delete(it.id); draw(); try { await store.del(it.id, Math.max(Date.now(), (before?.at || 0) + 1)); } catch (e) { failed(it.id, before); } }
 }
-function failed(id, before) { before ? shelf.set(id, before) : shelf.delete(id); draw(); $('hint').hidden = false; $('hint').textContent = 'Не сохранилось. Проверь интернет и нажми ещё раз.'; }
+function failed(id, before) { before ? shelf.set(id, before) : shelf.delete(id); draw(); toast('Не сохранилось. Проверь интернет и нажми ещё раз.'); }
 
-// ——— обложка: настоящая, а если её нет, нарисованная ———
-function drawn(it) { return el('span', { className: 'cover drawn' }, el('b', { textContent: it.title }), el('i', { textContent: it.year || it.label })); }
+// ——— обложка: настоящая, а если её нет, цветной переплёт с названием ———
+const CLOTH = ['#3a3154', '#23443f', '#543238', '#2a3f5c', '#4d4229', '#3c3d47'];
+function drawn(it) {
+  let h = 0; for (const c of it.title) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  const n = el('span', { className: 'cover drawn' }, el('b', { textContent: it.title }), el('i', { textContent: 'og'.includes(it.id[0]) && it.by ? it.by : it.year || it.label }));
+  n.style.background = CLOTH[h % CLOTH.length]; return n;
+}
 const hires = new Map();
-function cover(it) {
+const imgSrc = it => hires.get(it.cover) || it.cover.replace(/(covers\.openlibrary\.org\/b\/id\/\d+)-M/, '$1-L');
+function cover(it, now) {                       // now: без плавного проявления, картинка уже в памяти
   if (!it.cover || inClaude) return drawn(it);
-  const sharp = it.cover.replace(/(covers\.openlibrary\.org\/b\/id\/\d+)-M/, '$1-L'), google = /books\.google\.com\/books\/content/.test(sharp);
-  const img = el('img', { className: 'cover', src: hires.get(it.cover) || sharp, alt: '', loading: 'lazy', decoding: 'async' });
+  const google = /books\.google\.com\/books\/content/.test(it.cover);
+  const img = el('img', { className: now ? 'cover' : 'cover soft', alt: '', decoding: now ? 'sync' : 'async', draggable: false });
   img.onerror = () => img.replaceWith(drawn(it));
-  if (google && !hires.has(it.cover)) img.onload = () => {   // маленькая уже видна, пробуем большую
-    img.onload = null;
+  img.onload = () => {
+    img.classList.remove('soft');
+    if (!google || hires.has(it.cover)) return;
+    // маленькая уже видна, пробуем большую
     const tries = [it.cover.replace('zoom=1', 'zoom=3'), it.cover.replace('/books/content', '/books/publisher/content') + '&fife=w480-h720'];
     const next = () => {
       const src = tries.shift();
@@ -66,50 +73,194 @@ function cover(it) {
     };
     next();
   };
+  img.src = imgSrc(it);
   return img;
 }
-function marks(it) {
-  const now = shelf.get(it.id)?.status;
-  return el('div', { className: 'marks' }, ...['plan', 'now', 'done'].map(st => { const b = el('button', { type: 'button', textContent: WORDS[it.kind][st], onclick: () => save(it, now === st ? null : st) }); b.setAttribute('aria-pressed', now === st); return b; }));
+
+// ——— движение ———
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const move = fn => { if (!document.startViewTransition || calm.matches) { fn(); return Promise.resolve(); } const t = document.startViewTransition(fn); return t.finished.catch(() => {}); };
+let toastTimer;
+function toast(text, undo) {
+  const t = $('toast');
+  t.replaceChildren(el('span', { textContent: text }), undo && el('button', { type: 'button', textContent: 'Отменить', onclick: () => { t.classList.remove('on'); undo(); } }) || '');
+  t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 4500);
 }
-const meta = it => [it.label, it.year].filter(Boolean).join(', ') + ('og'.includes(it.id[0]) && it.by ? '. ' + it.by : '');
+const sectionName = it => { const n = SECTIONS.find(x => x[0] === it.status)[1]; return n[it.kind] || n; };
+function shift(it, status) {                    // перенос с возможностью передумать
+  const before = shelf.get(it.id);
+  save(it, status);
+  const now = shelf.get(it.id);
+  toast(now ? `Теперь в «${sectionName(now)}»` : 'Убрано с полки', before && (() => save(before, before.status)));
+}
+
+// ——— кнопки статуса: ползунок едет к выбранному ———
+const STATES = ['plan', 'now', 'done'];
+function marks(it) {
+  const box = el('div', { className: 'marks' }, ...STATES.map(st => el('button', { type: 'button', textContent: WORDS[it.kind][st], onclick: () => { const on = shelf.get(it.id)?.status === st; on && !box.closest('dialog') ? shift(it, null) : save(it, on ? null : st); } })));
+  box.dataset.id = it.id; return paint(box);
+}
+function paint(box) {
+  const i = STATES.indexOf(shelf.get(box.dataset.id)?.status);
+  box.classList.toggle('set', i >= 0); if (i >= 0) box.style.setProperty('--i', i);
+  [...box.children].forEach((b, n) => b.setAttribute('aria-pressed', n === i));
+  return box;
+}
+const kindYear = it => [it.label, it.year].filter(Boolean).join(', ');
+const meta = it => kindYear(it) + ('og'.includes(it.id[0]) && it.by ? '. ' + it.by : '');
 // «Дюна» — фантастический фильм… → Фантастический фильм… (название и так написано строкой выше)
 const about = it => (it.plot || it.text || ('og'.includes(it.id[0]) ? '' : it.by) || '').replace(/^«[^»]{1,90}»[^—]{0,120}? — (?=[а-яё])/, '').replace(/^[а-яё]/, c => c.toUpperCase());
+
+// ——— результаты поиска ———
+let cards = new Map(), stale = false;
 function card(it) {
-  const t = about(it), text = t && el('p', { className: 'text clamp', textContent: t, onclick: e => e.currentTarget.classList.toggle('clamp') });
-  return el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), text), marks(it));
+  const key = it.cover + it.year + about(it).length, had = cards.get(it.id);
+  if (had?.key === key) return had.node;
+  const pic = el('button', { type: 'button', className: 'pic', ariaLabel: 'Подробнее: ' + it.title, onclick: () => openSheet(it, pic) }, cover(it));
+  const words = el('div', { className: 'words', onclick: () => openSheet(it, pic) }, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), about(it) && el('p', { className: 'text clamp', textContent: about(it) }));
+  const node = el('article', { className: 'item' }, pic, words, marks(it));
+  cards.set(it.id, { key, node }); return node;
 }
 function customCard() {
   const title = query.trim(), it = { id: 'm' + customKind[0] + norm(title).replace(/ /g, '-').slice(0, 60), kind: customKind, label: customKind === 'film' ? 'Фильм' : 'Книга', title: title.replace(/^./, c => c.toUpperCase()), year: '', by: '', text: '', cover: '' };
   const k = (v, t) => { const b = el('button', { type: 'button', textContent: t, onclick: () => { customKind = v; drawResults(); } }); b.setAttribute('aria-pressed', customKind === v); return b; };
-  return el('article', { className: 'item' }, drawn(it), el('div', {}, el('h2', { textContent: 'Нет нужного?' }), el('p', { className: 'meta', textContent: 'Добавь просто по названию, как' }), el('div', { className: 'kinds' }, k('film', 'Фильм'), k('book', 'Книгу'))), marks(it));
+  return el('article', { className: 'item' }, el('div', { className: 'pic' }, drawn(it)), el('div', { className: 'words' }, el('h2', { textContent: 'Нет нужного?' }), el('p', { className: 'meta', textContent: 'Добавь просто по названию, как' }), el('div', { className: 'kinds' }, k('film', 'Фильм'), k('book', 'Книгу'))), marks(it));
 }
+const bone = () => el('div', { className: 'item bone', ariaHidden: 'true' }, el('span', { className: 'cover' }), el('div', {}, el('i'), el('i'), el('i')));
 function drawResults() {
   const box = $('results'), out = [], say = t => out.push(el('p', { className: 'note', textContent: t }));
-  if (state === 'wait' && !found.length) say('Ищу…');
+  if (state === 'idle') say('Фильм, сериал, аниме или книга. Можно не дописывать и ошибаться в буквах.');
   if (state === 'press') say('Нажми «Найти» на клавиатуре.');
   if (state === 'error') say(inClaude ? 'Поиск не ответил. Разреши странице спрашивать Claude и нажми «Найти» ещё раз.' : 'Поиск не ответил. Проверь интернет и попробуй ещё раз.');
   if (state === 'ok' && !found.length) say('Ничего не нашлось.');
   out.push(...found.map(card));
-  if (state === 'wait' && found.length) say('Ищу…');
+  if (state === 'wait' && !stale) out.push(...Array.from({ length: found.length ? 1 : 4 }, bone));
   if ((state === 'ok' || state === 'error') && norm(query)) out.push(customCard());
-  box.replaceChildren(...out);
+  box.classList.toggle('stale', stale && state === 'wait');
+  box.querySelectorAll('.marks').forEach(paint);
+  if (out.length !== box.children.length || out.some((n, i) => n !== box.children[i])) box.replaceChildren(...out);
 }
-const thumb = it => el('button', { type: 'button', ariaLabel: it.title, onclick: () => openSheet(it.id) }, cover(it));
-const named = it => { const b = thumb(it); b.append(el('span', { className: 'name', textContent: it.title }), el('span', { className: 'kind', textContent: [it.label, it.year].filter(Boolean).join(', ') })); return b; };
-function drawHome() {
+
+// ——— главный экран ———
+const ICON = { check: 'm5 12.5 4.5 4.5L19 7.5', play: 'M8 5.5v13l10.5-6.5z', next: 'm9 6 6 6-6 6', back: 'm15 6-6 6 6 6' };
+const icon = (k, fill) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', fill ? 'fill' : ''); p.setAttribute('d', ICON[k]); s.append(p); return s; };
+const nodes = new Map();                        // постеры не пересоздаём, чтобы не мигали
+function thumb(it, slot = 'row') {
+  const id = slot + it.id, key = it.cover + it.title + it.year, had = nodes.get(id);
+  if (had?.key === key) return had.node;
+  const node = el('button', { type: 'button', className: 'thumb', ariaLabel: it.title, onclick: () => openSheet(shelf.get(it.id) || it, node) }, cover(it));
+  if (slot === 'now') node.append(el('span', { className: 'name', textContent: it.title }), el('span', { className: 'kind', textContent: kindYear(it) }));
+  nodes.set(id, { key, node }); return node;
+}
+const heroAt = {};
+function hero(list, fresh) {
+  const reel = el('div', { className: 'reel' + (list.length === 1 ? ' solo' : '') }, ...list.map(i => thumb(i, 'hero'))), glow = el('div', { className: 'glow', ariaHidden: 'true' }), info = el('div', { className: 'info' });
+  const dots = list.length > 1 && list.length < 9 && el('div', { className: 'dots', ariaHidden: 'true' }, ...list.map(() => el('i')));
+  let at = -1;
+  const show = n => {
+    if (n === at || !list[n]) return; at = n;
+    const it = list[n]; heroAt[tab] = it.id;
+    [...reel.children].forEach((c, i) => c.classList.toggle('on', i === n));
+    if (dots) [...dots.children].forEach((c, i) => c.classList.toggle('on', i === n));
+    const lamp = it.cover && !inClaude ? el('img', { src: it.cover, alt: '' }) : el('span');
+    if (!it.cover) lamp.style.background = drawn(it).style.background;
+    [...glow.children].forEach(o => { o.classList.remove('on'); setTimeout(() => o.remove(), 700); });
+    glow.append(lamp); requestAnimationFrame(() => requestAnimationFrame(() => lamp.classList.add('on')));
+    const go = fresh ? el('button', { type: 'button', className: 'go', onclick: () => shift(it, 'now') }, icon('play', 1), it.kind === 'book' ? 'Начать читать' : 'Начать смотреть') : el('button', { type: 'button', className: 'go', onclick: () => shift(it, 'done') }, icon('check'), WORDS[it.kind].done);
+    info.replaceChildren(el('div', { className: 'in' }, el('h3', { textContent: it.title }), el('p', { className: 'meta', textContent: kindYear(it) }), el('div', { className: 'acts' }, go, el('button', { type: 'button', onclick: () => openSheet(shelf.get(it.id) || it, reel.children[n]) }, 'Подробнее'))));
+  };
+  const step = () => reel.children[1] ? reel.children[1].offsetLeft - reel.children[0].offsetLeft : 1;
+  let tick = 0;
+  reel.onscroll = () => { if (!tick) tick = requestAnimationFrame(() => { tick = 0; show(Math.max(0, Math.min(list.length - 1, Math.round(reel.scrollLeft / step())))); }); };
+  const start = Math.max(0, list.findIndex(i => i.id === heroAt[tab]));
+  show(start);
+  return { node: el('div', { className: 'hero' }, glow, reel, info, dots), ready: () => { if (start) reel.scrollLeft = start * step(); } };
+}
+let sig = '';
+function drawHome(force) {
   const box = $('home');
-  if (!ready) return box.replaceChildren();
-  if (!shelf.size) return box.replaceChildren(el('p', { className: 'note', textContent: 'Здесь будут твои фильмы и книги. Начни с названия.' }));
-  const all = [...shelf.values()].filter(i => i.kind === tab).sort((a, b) => b.at - a.at);
-  const tabs = el('div', { className: 'tabs' }, ...TABS.map(([k, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => { setTab(k); if (location.hash) location.hash = ''; drawHome(); } }); b.setAttribute('aria-pressed', tab === k); return b; }));
-  const name = t => t[tab] || t, pick = (k, one) => k === 'now' ? named(one) : thumb(one);
-  const one = SECTIONS.find(x => '#' + x[0] === location.hash), list = one && all.filter(i => i.status === one[0]);
-  if (one && list.length) return box.replaceChildren(el('button', { type: 'button', className: 'back', textContent: '‹ Вся полка', onclick: () => { location.hash = ''; } }), el('div', { className: 'head' }, el('h2', { textContent: name(one[1]) }), el('span', { textContent: list.length })), el('div', { className: 'grid ' + one[0] }, ...list.map(i => pick(one[0], i))));
-  const secs = SECTIONS.map(([k, t]) => [k, name(t), all.filter(i => i.status === k)]).filter(x => x[2].length);
-  if (!secs.length) return box.replaceChildren(tabs, el('p', { className: 'note', textContent: tab === 'book' ? 'Книг пока нет. Начни с названия.' : 'Фильмов и сериалов пока нет. Начни с названия.' }));
-  box.replaceChildren(tabs, ...secs.map(([k, t, l]) => el('section', { className: 'sec ' + k }, el('button', { type: 'button', onclick: () => { location.hash = k; scrollTo(0, 0); } }, el('h2', { textContent: t }), el('span', { textContent: l.length + (l.length > 3 ? ' ›' : '') })), el('div', { className: 'row' }, ...l.slice(0, 15).map(i => pick(k, i))))));
+  if (!ready) return;
+  const all = [...shelf.values()].filter(i => i.kind === tab).sort((a, b) => b.at - a.at), one = SECTIONS.find(x => '#' + x[0] === location.hash);
+  const s = tab + (one ? one[0] : '') + shelf.size + all.map(i => i.id + i.status + i.cover + i.year).join();
+  if (s === sig && force !== true) return; sig = s;
+  const name = t => t[tab] || t, list = one && all.filter(i => i.status === one[0]);
+  $('top').hidden = !!(one && list.length);
+  if (one && list.length) return box.replaceChildren(el('div', { className: 'bar' }, el('button', { type: 'button', className: 'back', ariaLabel: 'Назад', onclick: () => history.state?.grid ? history.back() : go('') }, icon('back')), el('h2', { textContent: name(one[1]) }), el('span', { textContent: list.length })), el('div', { className: 'grid ' + one[0] }, ...list.map(i => thumb(i, one[0] === 'now' ? 'now' : 'row'))));
+  const by = Object.fromEntries(STATES.map(k => [k, all.filter(i => i.status === k)])), fresh = !by.now.length, star = fresh ? by.plan.slice(0, 1) : by.now.slice(0, 12);
+  if (!all.length) return box.replaceChildren(el('div', { className: 'empty' }, el('h2', { textContent: tab === 'book' ? 'Здесь будут твои книги' : 'Здесь будут твои фильмы и сериалы' }), el('p', { className: 'meta', textContent: 'Вбей название, обложка и описание найдутся сами.' }), el('button', { type: 'button', className: 'go', textContent: 'Найти', onclick: () => setView('search') })));
+  const head = (k, t, n) => el('button', { type: 'button', className: 'head', onclick: () => go(k) }, el('h2', { textContent: t }), el('span', { textContent: n }), icon('next'));
+  const h = star.length && hero(star, fresh);
+  const slid = Object.fromEntries([...box.querySelectorAll('.sec')].map(n => [n.className, n.querySelector('.row').scrollLeft]));
+  box.replaceChildren(...[
+    h && (fresh ? el('div', { className: 'head' }, el('h2', { textContent: 'Что дальше' })) : head('now', 'Сейчас', by.now.length)), h && h.node,
+    ...['plan', 'done'].filter(k => by[k].length && !(fresh && k === 'plan' && by[k].length === 1)).map(k => el('section', { className: 'sec ' + k }, head(k, name(SECTIONS.find(x => x[0] === k)[1]), by[k].length), el('div', { className: 'row' }, ...by[k].slice(0, 20).map(i => thumb(i))))),
+  ].filter(Boolean));
+  box.querySelectorAll('.sec').forEach(n => { if (slid[n.className]) n.querySelector('.row').scrollLeft = slid[n.className]; });
+  h && h.ready();
 }
+let homeY = 0;
+function go(k) { if (k) homeY = scrollY; history.pushState(k ? { grid: 1 } : null, '', k ? '#' + k : location.pathname); move(() => { drawHome(); scrollTo(0, k ? 0 : homeY); }); }
+
+// ——— разделы внизу ———
+let view = tab;
+function setView(v) {
+  const same = v === view; view = v;
+  if (v !== 'search') setTab(v);
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === v ? 'page' : 'false'));
+  const paintIt = () => { $('find').hidden = v !== 'search'; $('home').hidden = v === 'search'; $('top').hidden = v === 'search'; $('hint').hidden = v === 'search' || !$('hint').textContent; v === 'search' ? drawResults() : drawHome(); };
+  if (same) { paintIt(); v === 'search' ? $('q').focus() : scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  paintIt(); scrollTo(0, 0);
+  const box = $(v === 'search' ? 'find' : 'home');
+  if (!calm.matches) box.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
+  if (v === 'search' && !query) $('q').focus();
+}
+document.querySelectorAll('#nav button').forEach(b => { b.onclick = () => setView(b.dataset.v); });
+
+// ——— карточка ———
+let opened, from, gone_ = false;
+const sheet = $('sheet');
+function openSheet(it, node) {
+  opened = shelf.get(it.id) || it; from = node;
+  history.pushState({ ...history.state, sheet: 1 }, '');
+  const pic = node?.querySelector('.cover'); if (pic) pic.style.viewTransitionName = 'poster';
+  move(() => { if (pic) pic.style.viewTransitionName = ''; drawSheet(true); sheet.style.transform = ''; sheet.showModal(); sheet.scrollTop = 0; const c = sheet.querySelector('.big .cover'); if (c) c.style.viewTransitionName = 'poster'; })
+    .then(() => { const c = sheet.querySelector('.big .cover'); if (c) c.style.viewTransitionName = ''; });
+}
+const closeSheet = () => { if (history.state?.sheet) history.back(); else hideSheet(); };
+function hideSheet() {
+  if (!sheet.open) return;
+  if (gone_) { gone_ = false; sheet.close(); return; }
+  const c = sheet.querySelector('.big .cover'), pic = from?.isConnected && from.querySelector('.cover'); if (c && pic) c.style.viewTransitionName = 'poster';
+  move(() => { if (c) c.style.viewTransitionName = ''; sheet.close(); if (pic) pic.style.viewTransitionName = 'poster'; }).then(() => { if (pic) pic.style.viewTransitionName = ''; });
+}
+function drawSheet(first) {
+  if (!opened) return;
+  const it = shelf.get(opened.id) || opened, t = about(it);
+  if (!first) { sheet.querySelectorAll('.marks').forEach(paint); const p = sheet.querySelector('.story'); if (p && t) p.textContent = t; const d = sheet.querySelector('.del'); if (d) d.hidden = !shelf.has(it.id); return; }
+  const lamp = it.cover && !inClaude ? el('img', { src: it.cover, alt: '', className: 'on' }) : el('span', { className: 'on' });
+  if (!it.cover) lamp.style.background = drawn(it).style.background;
+  const link = (href, textContent) => el('a', { href, target: '_blank', rel: 'noopener', textContent });
+  sheet.replaceChildren(el('div', { className: 'glow', ariaHidden: 'true' }, lamp), el('button', { type: 'button', className: 'x', ariaLabel: 'Закрыть', textContent: '×', onclick: closeSheet }),
+    el('div', { className: 'big' }, cover(it, true)), el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), marks(it),
+    el('p', { className: 'text story', textContent: t }),
+    el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && link(it.url, { w: 'Открыть в Википедии', g: 'Открыть в Google Книгах' }[it.id[0]] || 'Открыть в Open Library'), it.coverUrl && link(it.coverUrl, 'Постер с TVmaze'), el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', hidden: !shelf.has(it.id), onclick: () => { closeSheet(); shift(it, null); } })].filter(Boolean)));
+}
+sheet.onclick = e => { if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) closeSheet(); };
+sheet.oncancel = e => { e.preventDefault(); closeSheet(); };
+sheet.onclose = () => { opened = null; };
+{ // потянуть вниз, чтобы закрыть
+  let y0 = 0, t0 = 0, dy = 0, drag = false;
+  sheet.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; t0 = Date.now(); dy = 0; drag = sheet.scrollTop <= 0 && e.touches.length === 1; }, { passive: true });
+  sheet.addEventListener('touchmove', e => { if (!drag) return; dy = e.touches[0].clientY - y0; if (dy <= 0) { if (sheet.style.transform) sheet.style.transform = ''; if (dy < -6) drag = false; return; } e.preventDefault(); sheet.style.transition = 'none'; sheet.style.transform = `translateY(${dy}px)`; }, { passive: false });
+  sheet.addEventListener('touchend', () => {
+    if (!drag || dy <= 0) return; drag = false; sheet.style.transition = '';
+    if (dy > 130 || dy > 30 && dy / (Date.now() - t0) > .6) { sheet.style.transform = 'translateY(100%)'; setTimeout(() => { gone_ = true; closeSheet(); }, calm.matches ? 0 : 230); } else sheet.style.transform = '';
+  });
+}
+addEventListener('popstate', () => { if (sheet.open && !history.state?.sheet) return hideSheet(); if (!sheet.open && view !== 'search') move(() => { drawHome(); scrollTo(0, location.hash ? 0 : homeY); }); });
+function draw() { if (view !== 'search') drawHome(); if (view === 'search') drawResults(); if (sheet.open) drawSheet(); }
+
 // у сериалов без постера или года один раз спрашиваем TVmaze
 const SHOW = /сериал|аниме/i;
 let filling = false;
@@ -126,20 +277,6 @@ async function fill() {
   }
   filling = false;
 }
-addEventListener('hashchange', drawHome);
-let opened;
-function openSheet(id) { opened = shelf.get(id); drawSheet(); $('sheet').showModal(); }
-function drawSheet() {
-  if (!opened) return;
-  const it = shelf.get(opened.id) || opened, d = $('sheet'), close = () => d.close();
-  const t = about(it);
-  d.replaceChildren(el('article', { className: 'item' }, cover(it), el('div', {}, el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), t !== it.by && it.by && !'og'.includes(it.id[0]) && el('p', { className: 'meta', textContent: it.by })), marks(it)),
-    ...[t].filter(Boolean).map(x => el('p', { className: 'text', textContent: x })),
-    el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && el('a', { href: it.url, target: '_blank', rel: 'noopener', textContent: { w: 'Открыть в Википедии', g: 'Открыть в Google Книгах' }[it.id[0]] || 'Открыть в Open Library' }), it.coverUrl && el('a', { href: it.coverUrl, target: '_blank', rel: 'noopener', textContent: 'Постер с TVmaze' }), shelf.has(it.id) && el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', onclick: () => { close(); save(it, null); } }), el('button', { type: 'button', textContent: 'Закрыть', onclick: close })].filter(Boolean)));
-}
-$('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').close(); };
-$('sheet').onclose = () => { opened = null; };
-function draw() { drawHome(); if (!$('results').hidden) drawResults(); if ($('sheet').open) drawSheet(); }
 
 // ——— поиск ———
 async function askClaude(q, signal) {          // внутри Claude страница не может ходить на другие сайты, поэтому ищет сам Claude
@@ -155,9 +292,9 @@ async function run() {
   ctl?.abort(); const c = ctl = new AbortController(); const q = query;
   state = 'wait'; drawResults();
   try {
-    const r = await (inClaude ? askClaude(q, c.signal) : search(q, c.signal, part => { if (ctl === c) { found = part; drawResults(); } }));
-    if (ctl !== c) return; found = r; state = 'ok';
-  } catch (e) { if (ctl !== c || e.name === 'AbortError') return; found = []; state = 'error'; }
+    const r = await (inClaude ? askClaude(q, c.signal) : search(q, c.signal, part => { if (ctl === c) { found = part; stale = false; drawResults(); } }));
+    if (ctl !== c) return; found = r; stale = false; state = 'ok';
+  } catch (e) { if (ctl !== c || e.name === 'AbortError') return; found = []; stale = false; state = 'error'; }
   drawResults();
   if (inClaude) return;
   for (const it of found.filter(x => x.kind === 'film' && SHOW.test(x.label) && !x.cover).slice(0, 4)) tvPoster(it, c.signal).then(p => { if (p?.cover && ctl === c) { it.cover = p.cover; it.coverUrl = p.coverUrl; it.year ||= p.year; drawResults(); } }).catch(() => {});
@@ -166,9 +303,9 @@ async function run() {
 }
 function typed(now) {
   const v = $('q').value; clearTimeout(timer);
-  $('clear').hidden = !v; $('results').hidden = !v.trim(); $('home').hidden = !!v.trim(); if (!installHint) $('hint').hidden = true; else $('hint').hidden = !!v.trim();
-  if (!v.trim()) { ctl?.abort(); ctl = null; found = []; query = ''; state = 'idle'; drawHome(); return; }
-  if (v.trim() !== query) { ctl?.abort(); query = v.trim(); if (now !== true) { found = inClaude ? [] : found; state = inClaude ? 'press' : 'wait'; drawResults(); } } else if (now !== true) return;
+  $('clear').hidden = !v;
+  if (!v.trim()) { ctl?.abort(); ctl = null; found = []; query = ''; state = 'idle'; stale = false; cards.clear(); drawResults(); return; }
+  if (v.trim() !== query) { ctl?.abort(); query = v.trim(); if (now !== true) { found = inClaude ? [] : found; stale = found.length > 0; state = inClaude ? 'press' : 'wait'; drawResults(); } } else if (now !== true) return;
   if (now === true) run(); else if (!inClaude) timer = setTimeout(run, 550);
 }
 $('q').oninput = () => typed();
@@ -204,7 +341,7 @@ async function merge() {                        // по каждой вещи п
   fill();
 }
 function drawAccount() {
-  const b = $('me'); b.hidden = !me && !canSignIn; b.textContent = me ? 'Аккаунт' : 'Войти';
+  const b = $('me'); b.hidden = !me && !canSignIn; b.textContent = me ? (me.email || 'A')[0].toUpperCase() : 'Войти'; b.className = me ? 'face' : ''; b.ariaLabel = me ? 'Аккаунт' : 'Войти';
   const d = $('acc'), btn = (t, c, f) => el('button', { type: 'button', className: c, textContent: t, onclick: f }), close = btn('Закрыть', '', () => d.close());
   d.replaceChildren(el('h2', { textContent: me ? 'Аккаунт' : 'Вход' }),
     ...(me ? [el('p', { className: 'text', textContent: me.email }), el('p', { className: 'meta', textContent: accNote || 'Полка сохраняется в аккаунте. Войди с ним на другом устройстве, и она появится там.' }), el('div', { className: 'foot' }, btn('Выйти', '', leave), close)]
@@ -243,13 +380,13 @@ async function startAccount() {
 }
 
 // ——— старт ———
+document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
 const load = list => { shelf = new Map(list.map(i => [i.id, i])); ready = true; draw(); };
-drawHome();
 store = local;
 if (inClaude) {
   try { const c = await cloud(); if (c) { await c.open(load); store = c; } } catch {}
   if (store === local) { await local.open(load); }
-  installHint = true; $('hint').hidden = false; $('hint').textContent = 'Это примерочная внутри Claude: настоящие обложки есть только на сайте.';
+  $('hint').hidden = false; $('hint').textContent = 'Это примерочная внутри Claude: настоящие обложки есть только на сайте.';
   window.claude.hot?.snapshot?.(() => ({ q: $('q').value }));
   window.claude.hot?.ready?.(d => { if (d?.q) { $('q').value = d.q; typed(); } });
 } else {
@@ -257,6 +394,12 @@ if (inClaude) {
   startAccount();
   fill();
   const ios = /iPhone|iPad/.test(navigator.userAgent), app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  if (ios && !app) { installHint = true; $('hint').hidden = false; $('hint').textContent = 'Добавь Shelfie на экран «Домой», чтобы открывать как приложение. Войди там через Google, и полка появится.'; }
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (ios && !app) { $('hint').hidden = false; $('hint').textContent = 'Добавь Shelfie на экран «Домой», чтобы открывать как приложение. Войди там через Google, и полка появится.'; }
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // страница открывается из копии, а новая версия встаёт, когда приложение свернули
+    let fresh = false;
+    navigator.serviceWorker.onmessage = e => { if (e.data === 'new') fresh = true; };
+    document.addEventListener('visibilitychange', () => { if (document.hidden && fresh && !query && !document.querySelector('dialog[open]')) location.reload(); });
+  }
 }
