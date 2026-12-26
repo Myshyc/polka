@@ -69,7 +69,7 @@ function fromWiki(p) {
   return {
     id: 'w' + p.pageid, kind, label: labelOf(kind, (season ? desc : paren + ' ' + desc).trim() || first), title: name,
     year, by: clean((desc || first.split(/[.,;]/)[0]).replace(/\s*\(\d{4}[^)]*\)/g, '')).replace(/^./, c => c.toUpperCase()),
-    text: clean(p.extract), season, raw: norm((p.extract || '').slice(0, 320)), cover: th && !logo ? th.source.split('?')[0] : '',
+    text: clean(p.extract), season, raw: norm((p.extract || '').split(/\s[—–]\s/)[0].slice(0, 320) + ' .'), cover: th && !logo ? th.source.split('?')[0] : '',
     url: 'https://ru.wikipedia.org/?curid=' + p.pageid, wide, orig: original(p.extract),
   };
 }
@@ -121,12 +121,12 @@ async function googleBooks(q, signal) {
   const best = new Map();
   for (const b of (await r.json()).items || []) {
     const head = b.title.split(/[.:]\s/)[0].trim(), title = head.length > 3 ? head : b.title, by = b.by.join(', ');
-    if (!b.cover || !by || !RETELL.test(q) && RETELL.test(b.title + ' ' + b.sub + ' ' + b.text.slice(0, 200))) continue;
+    if (!by || !RETELL.test(q) && RETELL.test(b.title + ' ' + b.sub + ' ' + b.text.slice(0, 200))) continue;
     // одна книга в разных изданиях: берём то, у которого есть оценки, а автор похож на человека
-    const w = b.rated * 10 + (b.by.some(a => /\s/.test(a)) ? 5 : 0) + (b.text ? 2 : 0), k = norm(title);
+    const w = b.rated * 10 + (b.by.some(a => /\s/.test(a)) ? 5 : 0) + (b.text ? 2 : 0) + (b.cover ? 20 : 0), k = norm(title);
     if (best.has(k) && best.get(k).w >= w) continue;
     best.set(k, { w, id: 'g' + b.id, kind: 'book', label: 'Книга', title, alt: b.title, year: b.year, by, text: clean(b.text).replace(PRAISE, '').replace(/\s\S*$/, m => b.text.length >= 700 ? '…' : m),
-      cover: `https://books.google.com/books/content?id=${encodeURIComponent(b.id)}&printsec=frontcover&img=1&zoom=1`, url: 'https://books.google.com/books?id=' + encodeURIComponent(b.id) });
+      cover: b.cover && `https://books.google.com/books/content?id=${encodeURIComponent(b.id)}&printsec=frontcover&img=1&zoom=1` || '', url: 'https://books.google.com/books?id=' + encodeURIComponent(b.id) });
   }
   return [...best.values()].map(({ w, ...b }) => b);
 }
@@ -144,6 +144,9 @@ function base(it, q) {
   if ((' ' + t + ' ').includes(' ' + n + ' ')) return 9;
   const all = 'og'.includes(it.id[0]) ? t + ' ' + norm(it.by) : t;    // «atomic habits clear»: название вместе с автором
   if (n.split(' ').every(x => all.includes(x))) return 11;
+  // другие окончания: «грамм на удачу» и «девять граммов на удачу», «привычка» и «привычки»
+  const words = all.split(' ');
+  if (n.includes(' ') && n.split(' ').every(x => words.some(w => w === x || x.length > 3 && w.length > 3 && Math.abs(w.length - x.length) < 4 && w.slice(0, Math.max(4, x.length - 2)) === x.slice(0, Math.max(4, x.length - 2))))) return 12;
   return dice(t, n) >= 0.55 ? 12 : 99;
 }
 async function search(q, signal, onMore) {
@@ -175,7 +178,7 @@ async function search(q, signal, onMore) {
     b.pos = i;
     const same = items.find(x => x.kind === 'book' && norm(x.title) === norm(b.title));
     if (same) { if (same.id[0] === 'o' && !same.text) same.text = b.text; if (!same.cover || same.wide) { same.cover = b.cover; same.wide = false; } return; }
-    if (base(b, q) <= 11 && more++ < 4) items.push(b);
+    if (base(b, q) <= 12 && more++ < 4) items.push(b);
   });
   const out = rank(items);
   if (!out.length && olErr) throw new Error('books');       // книги не ответили: это не «ничего не нашлось»
