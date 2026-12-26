@@ -156,7 +156,7 @@ const heroAt = {};
 function hero(list, fresh) {
   const reel = el('div', { className: 'reel' + (list.length === 1 ? ' solo' : '') }, ...list.map(i => thumb(i, 'hero'))), glow = el('div', { className: 'glow', ariaHidden: 'true' }), info = el('div', { className: 'info' });
   const dots = list.length > 1 && list.length < 9 && el('div', { className: 'dots', ariaHidden: 'true' }, ...list.map(() => el('i')));
-  let at = -1;
+  let at = -1, ask;
   const show = n => {
     if (n === at || !list[n]) return; at = n;
     const it = list[n]; heroAt[tab] = it.id;
@@ -166,15 +166,25 @@ function hero(list, fresh) {
     if (!it.cover) lamp.style.background = drawn(it).style.background;
     [...glow.children].forEach(o => { o.classList.remove('on'); setTimeout(() => o.remove(), 700); });
     glow.append(lamp); requestAnimationFrame(() => requestAnimationFrame(() => lamp.classList.add('on')));
-    const go = fresh ? el('button', { type: 'button', className: 'go', onclick: () => shift(it, 'now') }, icon('play', 1), it.kind === 'book' ? 'Начать читать' : 'Начать смотреть') : el('button', { type: 'button', className: 'go', onclick: () => shift(it, 'done') }, icon('check'), WORDS[it.kind].done);
-    info.replaceChildren(el('div', { className: 'in' }, el('h3', { textContent: it.title }), el('p', { className: 'meta', textContent: kindYear(it) }), el('div', { className: 'acts' }, go, el('button', { type: 'button', onclick: () => openSheet(shelf.get(it.id) || it, reel.children[n]) }, 'Подробнее'))));
+    const more = () => el('button', { type: 'button', className: fresh ? '' : 'go', onclick: () => openSheet(shelf.get(it.id) || it, reel.children[n]) }, 'Подробнее');
+    const acts = el('div', { className: 'acts' }), usual = () => { clearTimeout(ask); line.textContent = kindYear(it); line.classList.remove('ask'); acts.replaceChildren(...(fresh ? [el('button', { type: 'button', className: 'go', onclick: () => shift(it, 'now') }, icon('play', 1), it.kind === 'book' ? 'Начать читать' : 'Начать смотреть'), more()] : [more(), el('button', { type: 'button', className: 'quiet', onclick: sure }, icon('check'), WORDS[it.kind].done)])); };
+    // «готово» легко задеть, когда листаешь: сначала переспрашиваем, и на месте нажатой кнопки встаёт «Нет»
+    const line = el('p', { className: 'meta', textContent: kindYear(it) });
+    const sure = () => {
+      const [a, b] = [...acts.children].map(x => x.offsetWidth + 'px'), yes = el('button', { type: 'button', className: 'go', textContent: 'Да', onclick: () => shift(it, 'done') }), no = el('button', { type: 'button', textContent: 'Нет', onclick: usual });
+      yes.style.width = a; no.style.width = b; acts.replaceChildren(yes, no);
+      line.textContent = 'Уже ' + WORDS[it.kind].done.toLowerCase() + '?'; line.classList.add('ask');
+      clearTimeout(ask); ask = setTimeout(() => acts.isConnected && usual(), 6000);
+    };
+    usual();
+    info.replaceChildren(el('div', { className: 'in' }, el('h3', { textContent: it.title }), line, acts));
   };
   const step = () => reel.children[1] ? reel.children[1].offsetLeft - reel.children[0].offsetLeft : 1;
   let tick = 0;
   reel.onscroll = () => { if (!tick) tick = requestAnimationFrame(() => { tick = 0; show(Math.max(0, Math.min(list.length - 1, Math.round(reel.scrollLeft / step())))); }); };
   const start = Math.max(0, list.findIndex(i => i.id === heroAt[tab]));
   show(start);
-  return { node: el('div', { className: 'hero' }, glow, reel, info, dots), ready: () => { if (start) reel.scrollLeft = start * step(); } };
+  return { node: el('div', { className: 'hero' }, glow, reel, dots, info), ready: () => { if (start) reel.scrollLeft = start * step(); } };
 }
 let sig = '';
 function drawHome(force) {

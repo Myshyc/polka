@@ -60,17 +60,19 @@ svg.fill{fill:currentColor}
 .reel .thumb.on:active{transform:scale(.97)}
 .reel{align-items:center;min-height:calc(var(--w)*1.5 + 20px)}
 .reel .cover{border-radius:12px;aspect-ratio:var(--r,2/3)}
-.info{text-align:center;min-height:146px}
+.info{text-align:center;min-height:120px}
 .in{animation:rise .28s var(--out)}
 .info h3{font-size:23px;line-height:1.2;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word}
 .meta{color:var(--soft);font-size:15px}
 .info .meta{margin-top:4px;color:#c9c9d0}
-.acts{display:flex;justify-content:center;gap:10px;margin-top:16px}
+.acts{display:flex;justify-content:center;gap:12px;margin-top:18px}
 .acts button,.go{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:12px;background:#ffffff1f;font-weight:600;font-size:16px;transition:transform .16s var(--out)}
 .acts button.go,.go{background:var(--accent);color:#fff}
-.go svg{width:20px;height:20px}
+.acts .quiet{background:none;box-shadow:inset 0 0 0 1px #ffffff2e;color:#d6d6dc;font-weight:500}
+.info .ask{color:#fff;font-weight:600}
+.go svg,.quiet svg{width:20px;height:20px}
 .acts button:active,.go:active{transform:scale(.96)}
-.dots{display:flex;justify-content:center;gap:6px;margin-top:16px}
+.dots{display:flex;justify-content:center;gap:6px;margin:2px 0 16px}
 .dots i{width:6px;height:6px;border-radius:3px;background:#ffffff40;transition:width .3s var(--out),background .3s}
 .dots .on{width:18px;background:#fff}
 
