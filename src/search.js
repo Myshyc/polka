@@ -1,0 +1,135 @@
+// Поиск фильмов и книг: русская Википедия (обложка, описание) + Open Library (обложки и книги, которых в Википедии нет).
+// Ключи не нужны, оба сервиса отвечают браузеру напрямую.
+const WIKI = 'https://ru.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&action=query&';
+const L = '(?<![а-яё])';
+const KINDS = [
+  ['skip', L + '(персонаж|героин|главный герой|актёр|актрис|режиссёр|писател|поэт(?!ич)|драматург|сценарист|продюсер|композитор|певи?ц|певец|групп|песн|сингл|альбом|саундтрек|видеоигр|компьютерн|игра(?! престолов)|преми|список|значени|франшиз|вселенн|кинотеатр|канал|журнал|газет|студи|компани|издательств|мюзикл|опер[аыу](?!тив)|балет|спектакл|эпизод|серия (?:теле|американского|мульт)|сезон|город|сел[оа]|деревн|река|имя|фамили|термин|понят)'],
+  ['film', '(фильм|сериал|' + L + '(аниме|ситком|дорам|кинокомеди|кинокартин|кинолент|киносказк|киноадаптац|экранизац|мультипликацион))'],
+  ['book', L + '(роман|повест|рассказ|книг|пьес|новелл|поэм|сказк|манг|комикс|графическ|автобиограф|мемуар|биографи|сборник|трилоги|цикл|эпос|антиутопи|бестселлер|литературн|произведени|эссе|трактат|учебник)'],
+].map(([k, r]) => [k, new RegExp(r, 'i')]);
+
+const clean = s => (s || '').replace(/\u0301/g, '').replace(/\s*\((?:[^()]|\([^()]*\))*\)/g, m => /[а-яё]+\.\s|\d{4}\)$|[A-Za-z]{3}/i.test(m) && !/^\s*\(\d{4}\)$/.test(m) ? '' : m).replace(/\s+/g, ' ').trim();
+const norm = s => (s || '').toLowerCase().replace(/\u0301/g, '').replace(/ё/g, 'е').replace(/\s*\([^)]*\)$/, '').replace(/[^a-zа-я0-9]+/gi, ' ').trim();
+
+function kindOf(text) {                       // побеждает слово, которое стоит раньше: «роман, по которому снят фильм» — книга
+  let best = null, at = 1e9;
+  for (const [k, re] of KINDS) { const m = re.exec(text); if (m && m.index < at) { at = m.index; best = k; } }
+  // «комедия режиссёра Х» это кино, «комедия Грибоедова» это пьеса
+  const g = /(?<![а-яё])(драма|комедия|трагедия|триллер|боевик|мелодрама|детектив)(?![а-яё])/i.exec(text);
+  if (g && g.index < at) { if (/режисс/i.test(text)) best = 'film'; else if (!best) best = 'genre'; }
+  return best;
+}
+function labelOf(kind, t) {
+  if (kind === 'book') return 'Книга';
+  if (/аниме/i.test(t)) return 'Аниме';
+  if (/сериал|ситком|дорам/i.test(t)) return 'Сериал';
+  if (/мульт|анимацион/i.test(t)) return 'Мультфильм';
+  return 'Фильм';
+}
+async function getJSON(url, signal) {
+  let r = await fetch(url, { signal });
+  if (r.status === 429) { await new Promise(ok => setTimeout(ok, 1500)); r = await fetch(url, { signal }); }   // Википедия просит притормозить
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+const PROPS = 'redirects=1&prop=pageimages|description|extracts&piprop=thumbnail&pithumbsize=330&pilicense=any&pilimit=20&exintro=1&explaintext=1&exsentences=3&exlimit=20&';
+
+function fromWiki(p) {
+  const paren = (/\(([^)]*)\)$/.exec(p.title) || [])[1] || '';
+  const first = clean(p.extract).replace(/^.*?\s[—–-]\s/, '').slice(0, 220);
+  const desc = p.description || '';
+  if (/disambig|значения/i.test(paren + desc)) return null;
+  const kinds = [paren, desc, first].map(kindOf).filter(Boolean);
+  const kind = kinds.find(k => k !== 'genre') || (kinds.length ? 'book' : null);   // одно слово «драма» ничего не решает, смотрим дальше
+  if (kind !== 'film' && kind !== 'book') return null;
+  const name = p.title.replace(/\s*\([^)]*\)$/, ''), drop = t => (t || '').split(name).join(' '), max = new Date().getFullYear() + 3;
+  const years = [...(paren + ' ' + drop(desc)).matchAll(/(?<!\d)(1[0-9]\d\d|20\d\d)(?!\d)/g), ...drop(p.extract).matchAll(/(?<!\d)(1[5-9]\d\d|20\d\d)(?= год)/g)].map(m => m[1]);
+  const year = years.find(y => +y <= max) || '';
+  const th = p.thumbnail, wide = !!th && th.width > th.height * 1.15;
+  const logo = wide && /\.(png|svg)/i.test(th.source);          // широкая png почти всегда логотип, а не обложка
+  return {
+    id: 'w' + p.pageid, kind, label: labelOf(kind, paren + ' ' + desc || first), title: name,
+    year, by: clean((desc || first.split(/[.,;]/)[0]).replace(/\s*\(\d{4}[^)]*\)/g, '')).replace(/^./, c => c.toUpperCase()),
+    text: clean(p.extract), raw: norm((p.extract || '').slice(0, 260)), cover: th && !logo ? th.source.split('?')[0] : '',
+    url: 'https://ru.wikipedia.org/?curid=' + p.pageid, wide,
+  };
+}
+async function wiki(q, signal) {
+  const e = encodeURIComponent, w = q.replace(/["\\]/g, ' ').trim();
+  const urls = [
+    'generator=prefixsearch&gpslimit=15&gpssearch=' + e(w),
+    'generator=search&gsrlimit=15&gsrenablerewrites=1&gsrsearch=' + e(w + ' (фильм OR сериал OR мультфильм)'),
+    'generator=search&gsrlimit=15&gsrenablerewrites=1&gsrsearch=' + e(w + ' (роман OR повесть OR книга OR рассказ)'),
+  ].map(u => WIKI + PROPS + u);
+  const got = await Promise.allSettled(urls.map(u => getJSON(u, signal)));
+  if (got.every(g => g.status === 'rejected')) throw got[0].reason;
+  const seen = new Map();
+  got.forEach((g, i) => (g.value?.query?.pages || []).forEach(p => {
+    const pos = (p.index || 20) + (i ? 4 : 0);
+    if (!seen.has(p.pageid) || seen.get(p.pageid).pos > pos) seen.set(p.pageid, { p, pos });
+  }));
+  return [...seen.values()].flatMap(({ p, pos }) => {
+    const it = fromWiki(p); if (!it) return [];
+    it.pos = pos;
+    // у манги с экранизацией в Википедии одна статья на двоих: даём и книгу, и аниме
+    if (it.kind === 'book' && /манг/i.test(it.by + it.text.slice(0, 160)) && /аниме/i.test(p.extract)) return [{ ...it, id: it.id + 'a', kind: 'film', label: 'Аниме', by: 'Аниме по манге' }, { ...it, label: 'Манга' }];
+    return [it];
+  });
+}
+async function openLibrary(q, signal) {
+  const d = await getJSON('https://openlibrary.org/search.json?limit=12&lang=ru&fields=key,title,author_name,cover_i,first_publish_year,language,editions,editions.title,editions.cover_i,editions.language&q=' + encodeURIComponent(q), signal);
+  return (d.docs || []).map(b => {
+    const ed = b.editions?.docs?.[0] || {};
+    const title = /[а-яё]/i.test(ed.title || '') ? ed.title : b.title, cover = ed.cover_i || b.cover_i;
+    return { id: 'o' + b.key.split('/').pop(), kind: 'book', label: 'Книга', title, alt: b.title, year: String(b.first_publish_year || ''), by: (b.author_name || []).slice(0, 2).join(', '),
+      text: '', cover: cover ? `https://covers.openlibrary.org/b/id/${cover}-M.jpg` : '', url: 'https://openlibrary.org' + b.key };
+  });
+}
+function dice(a, b) {                         // похожесть по парам букв, чтобы прощать опечатки
+  const g = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
+  const x = g(a), y = g(b); let n = 0;
+  x.forEach((c, k) => { n += Math.min(c, y.get(k) || 0); });
+  return 2 * n / Math.max(1, a.length + b.length - 2);
+}
+function base(it, q) {
+  const t = norm(it.title), n = norm(q);
+  if (t === n) return 0;
+  if (it.raw && (/[a-z]{3}/.test(n) || n.includes(' ')) && (' ' + it.raw + ' ').includes(' ' + n + ' ')) return 3;   // оригинальное или второе название
+  if (t.startsWith(n)) return 6;
+  if ((' ' + t + ' ').includes(' ' + n + ' ')) return 9;
+  if (n.split(' ').every(x => t.includes(x))) return 11;
+  return dice(t, n) >= 0.55 ? 12 : 99;
+}
+async function search(q, signal, onMore) {
+  if (!norm(q)) return [];
+  const late = new Promise(r => setTimeout(r, 4000, []));
+  const olP = Promise.race([openLibrary(q, signal).catch(() => []), late]);
+  const rank = a => a.map(it => ({ it, b: base(it, q) })).filter(x => x.b < 99)
+    .map(x => ({ it: x.it, s: x.b + x.it.pos * 0.5 + (x.it.cover ? 0 : 3) + (x.it.id[0] === 'o' ? 8 : 0) }))
+    .sort((x, y) => x.s - y.s).slice(0, 14).map(x => x.it);
+  let items = [], err;
+  try { items = await wiki(q, signal); } catch (e) { if (e.name === 'AbortError') throw e; err = e; }
+  if (onMore && rank(items).length) onMore(rank(items));
+  const ol = await olP;
+  if (err && !ol.length) throw err;
+  let extra = 0;
+  ol.forEach((b, i) => {
+    b.pos = i;
+    const same = items.find(w => w.kind === 'book' && [norm(b.title), norm(b.alt)].includes(norm(w.title)));
+    if (same) { if ((!same.cover || same.wide) && b.cover) { same.cover = b.cover; same.wide = false; } return; }
+    if (b.cover && b.by && base(b, q) <= 9 && !items.some(x => x.id[0] === 'o' && norm(x.title) === norm(b.title)) && extra++ < 4) items.push(b);
+  });
+  return rank(items);
+}
+// «О чём»: первые фразы раздела «Сюжет», если он есть
+async function plot(it) {
+  if (it.id[0] !== 'w') return '';
+  const d = await getJSON(WIKI + 'prop=extracts&explaintext=1&exsectionformat=wiki&pageids=' + parseInt(it.id.slice(1)));
+  const x = d.query?.pages?.[0]?.extract || '';
+  const m = /\n==+ *(?:Сюжет|Краткое содержание|Содержание|Содержание книги|Синопсис|Аннотация|Фабула|Описание сюжета|Краткий сюжет|О книге)[^=\n]*==+\n([\s\S]*?)(?=\n==[^=]|$)/i.exec(x);
+  if (!m) return '';
+  const body = clean(m[1].replace(/\n==+[^\n]*==+/g, ' ').replace(/\n+/g, ' '));
+  let out = '';
+  for (const s of body.match(/[^.!?…]+(?:[.!?…]+[»")]*|$)(?=\s|$)/g) || [body]) { if (out && (out + s).length > 340) break; out += s; }
+  return out.trim().slice(0, 460);
+}
