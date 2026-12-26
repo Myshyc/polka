@@ -320,7 +320,7 @@ function drawResults() {
   if (state === 'error') say(inClaude ? 'Поиск не ответил. Разреши странице спрашивать Claude и нажми «Найти» ещё раз.' : 'Поиск не ответил. Проверь интернет и попробуй ещё раз.');
   if (state === 'ok' && !found.length) say('Ничего не нашлось.');
   out.push(...found.map(card));
-  if (state === 'wait' && found.length) say('Ищу ещё книги…');
+  if (state === 'wait' && found.length) say('Ищу…');
   if ((state === 'ok' || state === 'error') && norm(query)) out.push(customCard());
   box.replaceChildren(...out);
 }
