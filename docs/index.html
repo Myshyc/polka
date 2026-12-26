@@ -123,7 +123,8 @@ function kindOf(text) {                       // побеждает слово, 
 function labelOf(kind, t) {
   if (kind === 'book') return 'Книга';
   if (/аниме/i.test(t)) return 'Аниме';
-  if (/сериал|ситком|дорам/i.test(t)) return 'Сериал';
+  const show = t.search(/сериал|ситком|дорам/i), film = t.search(/фильм/i);   // «фильм, продолжение телесериала» это фильм
+  if (show >= 0 && (film < 0 || show < film)) return 'Сериал';
   if (/мульт|анимацион/i.test(t)) return 'Мультфильм';
   return 'Фильм';
 }
