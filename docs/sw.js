@@ -1,5 +1,5 @@
 // Страница открывается сразу из копии на телефоне, свежая скачивается следом. Данные полки здесь не хранятся.
-const C = 'polka-18', PICS = 'polka-pics', FILES = ['./', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'account.js'];
+const C = 'polka-19', PICS = 'polka-pics', FILES = ['./', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'account.js'];
 const OPEN = /^(upload|thumb)\.wikimedia\.org$|^static\.tvmaze\.com$/;     // отсюда обложки можно хранить и видеть без интернета
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'no-cache' })))).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('polka-') && k !== C && k !== PICS).map(k => caches.delete(k)))).then(() => clients.claim())));

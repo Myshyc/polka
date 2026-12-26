@@ -188,7 +188,7 @@ function hero(list, fresh) {
 }
 // виды внутри «Просмотрено»
 const PARTS = [['film', 'Фильмы'], ['show', 'Сериалы'], ['anime', 'Аниме'], ['toon', 'Мультфильмы']];
-const partOf = it => /аниме/i.test(it.label) ? 'anime' : /мульт/i.test(it.label) ? 'toon' : /сериал/i.test(it.label) ? 'show' : 'film';
+const partOf = it => /аниме/i.test(it.label) ? 'anime' : /мульт/i.test(it.label) ? 'toon' : /сериал|шоу/i.test(it.label) ? 'show' : 'film';
 const partsOf = list => PARTS.map(([k, t]) => [k, t, list.filter(i => partOf(i) === k).length]).filter(x => x[2]);
 let part = 'all';
 function gridPage(title, list, status, again, slot = 'row') {
@@ -292,8 +292,19 @@ function drawSheet(first) {
   const link = (href, textContent) => el('a', { href, target: '_blank', rel: 'noopener', textContent });
   sheet.replaceChildren(el('div', { className: 'glow', ariaHidden: 'true' }, lamp), el('button', { type: 'button', className: 'x', ariaLabel: 'Закрыть', textContent: '×', onclick: closeSheet }),
     el('div', { className: 'big' }, cover(it, true)), el('h2', { textContent: it.title }), el('p', { className: 'meta', textContent: meta(it) }), marks(it),
-    el('p', { className: 'text story', textContent: t }),
+    el('div', { className: 'chips seasons', hidden: true }), el('p', { className: 'text story', textContent: t }),
     el('div', { className: 'foot' }, ...[/^https:/.test(it.url || '') && link(it.url, { w: 'Открыть в Википедии', g: 'Открыть в Google Книгах' }[it.id[0]] || 'Открыть в Open Library'), it.coverUrl && link(it.coverUrl, 'Постер с TVmaze'), el('button', { type: 'button', className: 'del', textContent: 'Убрать с полки', hidden: !shelf.has(it.id), onclick: () => { closeSheet(); shift(it, null); } })].filter(Boolean)));
+  drawSeasons(it);
+}
+// сезоны: каждый можно отметить отдельно, «Весь» возвращает к сериалу целиком
+async function drawSeasons(it) {
+  const whole = it.of ? { ...it.of, ...shelf.get(it.of.id) } : it;
+  if (inClaude || it.kind !== 'film' || !SHOW.test(it.label) || whole.id[0] !== 'w') return;
+  const list = await seasonsOf(whole).catch(() => []), box = sheet.querySelector('.seasons');
+  if (!list.length || opened?.id !== it.id || !box) return;
+  const chip = (t, x) => { const mark = shelf.has(x.id), b = el('button', { type: 'button', textContent: t, ariaLabel: x.n ? 'Сезон ' + x.n : 'Весь сериал', className: mark ? 'has' : '', onclick: () => { if (x.id === it.id) return; opened = shelf.get(x.id) || x; from = null; const at = box.scrollLeft; drawSheet(true); sheet.scrollTop = 0; const c = sheet.querySelector('.seasons'); c.dataset.at = at; if (x.n && !x.page) seasonText(x).then(() => { if (opened?.id === x.id) { opened = shelf.get(x.id) || x; drawSheet(); } }).catch(() => {}); } }); b.setAttribute('aria-pressed', x.id === it.id); return b; };
+  box.replaceChildren(chip('Весь', whole), ...list.map(x => chip('Сезон ' + x.n, x)));
+  box.hidden = false; if (box.dataset.at) box.scrollLeft = box.dataset.at; else box.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 sheet.onclick = e => { if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) closeSheet(); };
 sheet.oncancel = e => { e.preventDefault(); closeSheet(); };
@@ -311,15 +322,14 @@ addEventListener('popstate', () => { if (sheet.open && !history.state?.sheet) re
 function draw() { render(); if (sheet.open) drawSheet(); }
 
 // у сериалов без постера или года один раз спрашиваем TVmaze
-const SHOW = /сериал|аниме/i;
 let filling = false;
 async function fill() {
   if (filling || inClaude) return; filling = true;
-  for (const it of [...shelf.values()].filter(i => i.kind === 'film' && SHOW.test(i.label) && !i.tv && (!i.cover || !i.year)).slice(0, 12)) {
+  for (const it of [...shelf.values()].filter(i => i.kind === 'film' && SHOW.test(i.label) && !seasonId.test(i.id) && (i.tv || 0) < 2 && (!i.cover || !i.year)).slice(0, 12)) {
     try {
       const p = await tvPoster(it), cur = shelf.get(it.id);
       if (!cur) continue;
-      cur.tv = 1;
+      cur.tv = 2;
       if (p) { cur.year ||= p.year; if (!cur.cover && p.cover) { cur.cover = p.cover; cur.coverUrl = p.coverUrl; } }
       await store.put(cur); draw();
     } catch { break; }
@@ -346,7 +356,7 @@ async function run() {
   } catch (e) { if (ctl !== c || e.name === 'AbortError') return; found = []; stale = false; state = 'error'; }
   drawResults();
   if (inClaude) return;
-  for (const it of found.filter(x => x.kind === 'film' && SHOW.test(x.label) && !x.cover).slice(0, 4)) tvPoster(it, c.signal).then(p => { if (p?.cover && ctl === c) { it.cover = p.cover; it.coverUrl = p.coverUrl; it.year ||= p.year; drawResults(); } }).catch(() => {});
+  for (const it of found.filter(x => x.kind === 'film' && SHOW.test(x.label) && !seasonId.test(x.id) && !x.cover).slice(0, 4)) tvPoster(it, c.signal).then(p => { if (p?.cover && ctl === c) { it.cover = p.cover; it.coverUrl = p.coverUrl; it.year ||= p.year; drawResults(); } }).catch(() => {});
   // у книг из Open Library описание лежит отдельно, догружаем
   for (const it of found.filter(x => x.id[0] === 'o' && !x.text)) plot(it).then(t => { if (t && ctl === c) { it.text = t; drawResults(); } }).catch(() => {});
 }
@@ -381,7 +391,7 @@ async function merge() {                        // по каждой вещи п
   }
   for (const it of shelf.values()) {
     const r = seen.get(it.id);
-    if (!r || it.at > r.at || (it.at === r.at && (it.plot && !r.data?.plot || it.tv && !r.data?.tv))) { const { id, status, at, ...data } = it; up.push({ id, status, at, data }); }
+    if (!r || it.at > r.at || (it.at === r.at && (it.plot && !r.data?.plot || (it.tv || 0) > (r.data?.tv || 0)))) { const { id, status, at, ...data } = it; up.push({ id, status, at, data }); }
   }
   for (const [id, at] of Object.entries(gone)) if (seen.has(id) && at > seen.get(id).at) up.push({ id, status: 'gone', at, data: {} });
   local.save(); local.saveGone(); localStorage.setItem('polka.owner', who.id);

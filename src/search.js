@@ -23,6 +23,8 @@ function labelOf(kind, t) {
   if (kind === 'book') return 'Книга';
   if (/аниме/i.test(t)) return 'Аниме';
   const show = t.search(/сериал|ситком|дорам/i), film = t.search(/фильм/i);   // «фильм, продолжение телесериала» это фильм
+  const live = t.search(/реалити-?шоу|телешоу|ток-шоу/i);
+  if (live >= 0 && (show < 0 || live < show) && (film < 0 || live < film)) return 'Шоу';
   if (show >= 0 && (film < 0 || show < film)) return 'Сериал';
   if (/мульт|анимацион/i.test(t)) return 'Мультфильм';
   return 'Фильм';
@@ -33,24 +35,64 @@ async function getJSON(url, signal) {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
-const PROPS = 'redirects=1&prop=pageimages|description|extracts&piprop=thumbnail&pithumbsize=330&pilicense=any&pilimit=20&exintro=1&explaintext=1&exsentences=3&exlimit=20&';
+const PROPS = 'redirects=1&prop=pageimages|description|extracts|langlinks&lllang=en&lllimit=50&piprop=thumbnail&pithumbsize=330&pilicense=any&pilimit=20&exintro=1&explaintext=1&exsentences=3&exlimit=20&';
 
 // «Клан Сопрано» (англ. The Sopranos) → The Sopranos
 const original = t => (/\((?:[^()]*?[\s;,(])?англ\.\s*([^,;()\n]+)/.exec((t || '').slice(0, 400)) || [])[1]?.trim() || '';
-// Постер сериала: в Википедии у сериалов часто только логотип, поэтому берём с TVmaze. Название и год должны совпасть.
-async function tvPoster(it, signal) {
+// название английской статьи точнее: у корейских и японских сериалов «англ.» в тексте часто нет
+const english = p => (p?.langlinks?.[0]?.title || '').replace(/\s*\([^)]*\)$/, '').replace(/\s+season \d+$/i, '') || original(p?.extract);
+const SHOW = /сериал|аниме|шоу/i;
+// Сериал на TVmaze вместе с сезонами. Название и год должны совпасть.
+const shows = new Map();
+function tvShow(it, signal) {
+  if (!shows.has(it.id)) { const p = findShow(it, signal); shows.set(it.id, p); p.catch(() => shows.delete(it.id)); }
+  return shows.get(it.id);
+}
+async function findShow(it, signal) {
   let name = it.orig;
   if (!name && it.id[0] === 'w') {
-    const d = await getJSON(WIKI + 'prop=extracts&exintro=1&explaintext=1&exsentences=2&pageids=' + parseInt(it.id.slice(1)), signal);
-    name = original(d.query?.pages?.[0]?.extract);
+    const d = await getJSON(WIKI + 'prop=extracts|langlinks&lllang=en&exintro=1&explaintext=1&exsentences=2&pageids=' + parseInt(it.id.slice(1)), signal);
+    name = english(d.query?.pages?.[0]);
   }
   if (!name) return null;
-  const r = await fetch('https://api.tvmaze.com/singlesearch/shows?q=' + encodeURIComponent(name), { signal });
+  const r = await fetch('https://api.tvmaze.com/singlesearch/shows?embed=seasons&q=' + encodeURIComponent(name), { signal });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const s = await r.json(), year = (s.premiered || '').slice(0, 4);
-  if (dice(norm(s.name), norm(name)) < 0.8 || it.year && year && Math.abs(it.year - year) > 1) return null;
-  return { cover: s.image?.original || '', year, coverUrl: s.url };
+  return dice(norm(s.name), norm(name)) < 0.8 || it.year && year && Math.abs(it.year - year) > 1 ? null : s;
+}
+// Постер сериала: в Википедии у сериалов часто только логотип, поэтому берём с TVmaze
+async function tvPoster(it, signal) {
+  const s = await tvShow(it, signal);
+  return s && { cover: s.image?.original || '', year: (s.premiered || '').slice(0, 4), coverUrl: s.url };
+}
+// Сезоны сериала как отдельные вещи для полки: свой постер, год и статус
+const seasonId = /s\d+$/;
+async function seasonsOf(it, signal) {
+  const s = await tvShow(it, signal), list = (s?._embedded?.seasons || []).filter(x => x.number && x.premiereDate);
+  if (list.length < 2) return [];
+  const { id, kind, label, title, year, by, text, cover, url, orig } = it, of = { id, kind, label, title, year, by, text: (text || '').slice(0, 400), cover, url, orig };
+  return list.map(x => ({ id: id + 's' + x.number, n: x.number, of, kind, label, title: title + '. Сезон\u00a0' + x.number, year: x.premiereDate.slice(0, 4), by: '', text: (x.episodeOrder ? `Серий: ${x.episodeOrder}. ` : '') + (text || ''),
+    cover: x.image?.original || s.image?.original || cover || '', coverUrl: x.image ? x.url : s.url, url }));
+}
+// у известных сериалов в Википедии есть статья про каждый сезон, описание берём из неё
+async function seasonText(x, signal) {
+  const d = await getJSON(WIKI + 'redirects=1&prop=extracts&exintro=1&explaintext=1&exsentences=3&exlimit=2&titles=' + encodeURIComponent(`${x.of.title} (${x.n}-й сезон)|${x.of.title} (сезон ${x.n})`), signal);
+  const p = (d.query?.pages || []).find(p => p.extract);
+  if (p) { x.text = clean(p.extract); x.page = p.pageid; x.url = 'https://ru.wikipedia.org/?curid=' + p.pageid; }
+  return x;
+}
+// «Игра в кальмара 2», «… 2 сезон», «… сезон 2», «… вторая часть» → название и номер
+const ORD = ['перв', 'втор', 'трет', 'четв', 'пят', 'шест', 'седьм', 'восьм', 'девят', 'десят'];
+function splitSeason(q) {
+  const t = q.trim(), W = '(?:сезон|част|season|part)[а-яё]*';
+  let m = new RegExp('^(.+?)[\\s,.:]+(?:(\\d{1,2})(?:-?[а-яё]{1,2})?\\s+' + W + '|' + W + '\\s+(\\d{1,2}))$', 'i').exec(t);
+  const word = /сезон|season/i.test(t);                // «Дюна часть 2» ищем как написано: это может быть и фильм
+  if (m) return { name: m[1], n: +(m[2] || m[3]), word };
+  m = new RegExp('^(.+?)[\\s,.:]+(' + ORD.join('|') + ')[а-яё]*\\s+' + W + '$', 'i').exec(t);
+  if (m) return { name: m[1], n: ORD.indexOf(m[2].toLowerCase()) + 1, word };
+  m = /^(.+?)[\s,.:]+(\d{1,2})$/.exec(t);
+  return m && +m[2] ? { name: m[1], n: +m[2] } : null;
 }
 function fromWiki(p) {
   const paren = (/\(([^)]*)\)$/.exec(p.title) || [])[1] || '';
@@ -70,16 +112,16 @@ function fromWiki(p) {
     id: 'w' + p.pageid, kind, label: labelOf(kind, (season ? desc : paren + ' ' + desc).trim() || first), title: name,
     year, by: clean((desc || first.split(/[.,;]/)[0]).replace(/\s*\(\d{4}[^)]*\)/g, '')).replace(/^./, c => c.toUpperCase()),
     text: clean(p.extract), season, raw: norm((p.extract || '').split(/\s[—–]\s/)[0].slice(0, 320) + ' .'), cover: th && !logo ? th.source.split('?')[0] : '',
-    url: 'https://ru.wikipedia.org/?curid=' + p.pageid, wide, orig: original(p.extract),
+    url: 'https://ru.wikipedia.org/?curid=' + p.pageid, wide, orig: english(p),
   };
 }
-async function wiki(q, signal) {
+async function wiki(q, signal, quick) {
   const e = encodeURIComponent, w = q.replace(/["\\]/g, ' ').trim();
   const urls = [
     'generator=prefixsearch&gpslimit=15&gpssearch=' + e(w),
     'generator=search&gsrlimit=15&gsrenablerewrites=1&gsrsearch=' + e(w + ' (фильм OR сериал OR мультфильм)'),
     'generator=search&gsrlimit=15&gsrenablerewrites=1&gsrsearch=' + e(w + ' (роман OR повесть OR книга OR рассказ)'),
-  ].map(u => WIKI + PROPS + u);
+  ].slice(0, quick ? 1 : 3).map(u => WIKI + PROPS + u);
   const got = await Promise.allSettled(urls.map(u => getJSON(u, signal)));
   if (got.every(g => g.status === 'rejected')) throw got[0].reason;
   const seen = new Map();
@@ -149,8 +191,11 @@ function base(it, q) {
   if (n.includes(' ') && n.split(' ').every(x => words.some(w => w === x || x.length > 3 && w.length > 3 && Math.abs(w.length - x.length) < 4 && w.slice(0, Math.max(4, x.length - 2)) === x.slice(0, Math.max(4, x.length - 2))))) return 12;
   return dice(t, n) >= 0.55 ? 12 : 99;
 }
-async function search(q, signal, onMore) {
-  if (!norm(q)) return [];
+async function search(q0, signal, onMore) {
+  if (!norm(q0)) return [];
+  const part = splitSeason(q0), q = part?.word ? part.name : q0;    // «… 2 сезон»: ищем сам сериал, а сезон ставим первым
+  let season = null;
+  const front = l => { if (!season) return l; const i = part.word ? 0 : l.filter(x => norm(x.title) === norm(q0)).length; return [...l.slice(0, i), season, ...l.slice(i)]; };
   // Open Library иногда думает 5–8 секунд: ждём честно, а найденное в Википедии показываем сразу
   let olErr = false;
   const late = new Promise((_, no) => setTimeout(no, 15000, new Error('timeout')));
@@ -163,8 +208,15 @@ async function search(q, signal, onMore) {
     .filter((x, i, all) => !x.season || !all.some((y, j) => y !== x && y.kind === 'film' && norm(y.title) === norm(x.title) && (!y.season || j < i))).slice(0, 14);
   let items = [], err;
   try { items = await wiki(q, signal); } catch (e) { if (e.name === 'AbortError') throw e; err = e; }
-  if (onMore && rank(items).length) onMore(rank(items));
-  const [ol, g] = await Promise.all([olP, gP]);
+  const seasonP = part && (async () => {
+    if (!part.word) for (const x of await wiki(part.name, signal, true)) if (SHOW.test(x.label) && !items.some(y => y.id === x.id)) items.push(x);
+    const show = items.filter(x => x.kind === 'film' && !x.season && SHOW.test(x.label)).map(x => [base(x, part.name), x]).filter(x => x[0] <= 3).sort((a, b) => a[0] - b[0])[0]?.[1];
+    const x = show && (await seasonsOf(show, signal)).find(x => x.n === part.n);
+    if (x) season = await seasonText(x, signal).catch(() => x);
+  })().catch(() => {});
+  if (seasonP) await Promise.race([seasonP, new Promise(ok => setTimeout(ok, 2500))]);
+  if (onMore && front(rank(items)).length) onMore(front(rank(items)));
+  const [ol, g] = await Promise.all([olP, gP, seasonP]);
   if (err && !ol.length) throw err;
   let extra = 0;
   ol.forEach((b, i) => {
@@ -180,7 +232,7 @@ async function search(q, signal, onMore) {
     if (same) { if (same.id[0] === 'o' && !same.text) same.text = b.text; if (!same.cover || same.wide) { same.cover = b.cover; same.wide = false; } return; }
     if (base(b, q) <= 12 && more++ < 4) items.push(b);
   });
-  const out = rank(items);
+  const out = front(rank(items));
   if (!out.length && olErr) throw new Error('books');       // книги не ответили: это не «ничего не нашлось»
   return out;
 }
@@ -191,7 +243,9 @@ async function plot(it) {
     return short(String(t).split(/\n?-{4,}|\(\[source/i)[0].replace(/\[([^\]]+)\](?:\([^)]*\)|\[\d+\])/g, '$1').replace(/[*_#]+/g, '').replace(/\s+/g, ' ').trim());
   }
   if (it.id[0] !== 'w') return '';
-  const d = await getJSON(WIKI + 'prop=extracts&explaintext=1&exsectionformat=wiki&pageids=' + parseInt(it.id.slice(1)));
+  const page = seasonId.test(it.id) ? it.page : parseInt(it.id.slice(1));
+  if (!page) return '';
+  const d = await getJSON(WIKI + 'prop=extracts&explaintext=1&exsectionformat=wiki&pageids=' + page);
   const x = d.query?.pages?.[0]?.extract || '';
   const m = /\n==+ *(?:Сюжет|Краткое содержание|Содержание|Содержание книги|Синопсис|Аннотация|Фабула|Описание сюжета|Краткий сюжет|О книге)[^=\n]*==+\n([\s\S]*?)(?=\n==[^=]|$)/i.exec(x);
   if (!m) return '';
