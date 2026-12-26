@@ -209,6 +209,6 @@ if (inClaude) {
   await local.open(load);
   startAccount();
   const ios = /iPhone|iPad/.test(navigator.userAgent), app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  if (ios && !app) { installHint = true; $('hint').hidden = false; $('hint').textContent = 'Добавь полку на экран «Домой» и открывай оттуда: у значка свой список, отдельный от Safari.'; }
+  if (ios && !app) { installHint = true; $('hint').hidden = false; $('hint').textContent = 'Добавь Shelfie на экран «Домой» и открывай оттуда: у значка свой список, отдельный от Safari.'; }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
