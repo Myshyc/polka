@@ -110,8 +110,10 @@ function base(it, q) {
 }
 async function search(q, signal, onMore) {
   if (!norm(q)) return [];
-  const late = new Promise(r => setTimeout(r, 4000, []));
-  const olP = Promise.race([openLibrary(q, signal).catch(() => []), late]);
+  // Open Library иногда думает 5–8 секунд: ждём честно, а найденное в Википедии показываем сразу
+  let olErr = false;
+  const late = new Promise((_, no) => setTimeout(no, 15000, new Error('timeout')));
+  const olP = Promise.race([openLibrary(q, signal), late]).catch(() => { olErr = true; return []; });
   const rank = a => a.map(it => ({ it, b: base(it, q) })).filter(x => x.b < 99)
     .map(x => ({ it: x.it, s: x.b + x.it.pos * 0.5 + (x.it.cover ? 0 : 3) + (x.it.id[0] === 'o' ? 8 : 0) }))
     .sort((x, y) => x.s - y.s).map(x => x.it)
@@ -128,7 +130,9 @@ async function search(q, signal, onMore) {
     if (same) { if ((!same.cover || same.wide) && b.cover) { same.cover = b.cover; same.wide = false; } return; }
     if (b.cover && b.by && base(b, q) <= 11 && !items.some(x => x.id[0] === 'o' && norm(x.title) === norm(b.title)) && extra++ < 4) items.push(b);
   });
-  return rank(items);
+  const out = rank(items);
+  if (!out.length && olErr) throw new Error('books');       // книги не ответили: это не «ничего не нашлось»
+  return out;
 }
 // «О чём»: первые фразы раздела «Сюжет», если он есть
 async function plot(it) {
