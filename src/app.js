@@ -53,11 +53,18 @@ function cover(it) {
   const sharp = it.cover.replace(/(covers\.openlibrary\.org\/b\/id\/\d+)-M/, '$1-L'), google = /books\.google\.com\/books\/content/.test(sharp);
   const img = el('img', { className: 'cover', src: hires.get(it.cover) || sharp, alt: '', loading: 'lazy', decoding: 'async' });
   img.onerror = () => img.replaceWith(drawn(it));
-  if (google && !hires.has(it.cover)) img.onload = () => {   // большая обложка есть не у всех книг: вместо неё приходит заглушка других пропорций
+  if (google && !hires.has(it.cover)) img.onload = () => {   // маленькая уже видна, пробуем большую
     img.onload = null;
-    const big = new Image(), a = img.naturalWidth / img.naturalHeight;
-    big.onload = () => { const ok = Math.abs(big.naturalWidth / big.naturalHeight - a) < 0.03 && big.naturalWidth > img.naturalWidth; hires.set(it.cover, ok ? big.src : it.cover); if (ok) img.src = big.src; };
-    big.src = it.cover.replace('zoom=1', 'zoom=3');
+    const tries = [it.cover.replace('zoom=1', 'zoom=3'), it.cover.replace('/books/content', '/books/publisher/content') + '&fife=w480-h720'];
+    const next = () => {
+      const src = tries.shift();
+      if (!src) { hires.set(it.cover, it.cover); return; }
+      const big = new Image();
+      big.onerror = next;                       // если большой нет, приходит заглушка: 575×750 или совсем мелкая
+      big.onload = () => { if (big.naturalWidth <= img.naturalWidth * 1.5 || big.naturalWidth === 575 && big.naturalHeight === 750) return next(); hires.set(it.cover, src); img.src = src; };
+      big.src = src;
+    };
+    next();
   };
   return img;
 }
