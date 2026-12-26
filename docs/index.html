@@ -28,8 +28,6 @@ h1,h2,h3,p{margin:0}
 h1{font-size:28px;line-height:1.1;letter-spacing:-.02em}
 h2{font-size:21px;line-height:1.2;letter-spacing:-.01em}
 #top{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:14px 0 8px}
-#me{min-height:44px;color:var(--accent-ink)}
-#me.face{display:grid;place-items:center;width:44px;min-width:44px;font-size:15px;font-weight:600;color:#fff;background:radial-gradient(circle,#4a3a80 16px,transparent 16.5px);margin-right:-6px}
 
 .cover{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;background:var(--fill);border-radius:8px;transition:opacity .3s}
 .cover{outline:1px solid #ffffff12;outline-offset:-1px}
@@ -85,6 +83,31 @@ svg.fill{fill:currentColor}
 .name,.kind{display:block;font-size:15px;line-height:1.3}
 .name{margin-top:10px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word}
 .kind{margin-top:2px;color:var(--soft)}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -20px 16px;padding:0 20px}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;min-height:44px;padding:0 16px;border-radius:12px;background:var(--fill);font-size:15px;font-weight:500;color:#d6d6dc;transition:background .2s,color .2s}
+.chips span{margin-left:7px;color:var(--soft)}
+.chips [aria-pressed=true]{background:#f1f1f4;color:#141417}.chips [aria-pressed=true] span{color:#5d5d68}
+#mine h1{margin:18px 0 0;min-height:44px;display:flex;align-items:center}
+.who{display:flex;align-items:center;gap:12px;margin-top:6px;overflow-wrap:anywhere}
+.who i{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#4a3a80;font-style:normal;font-weight:600}
+.totals{display:grid;gap:12px;margin:20px 0}
+.total{position:relative;display:grid;align-content:center;gap:4px;min-height:152px;padding:18px 20px;border-radius:16px;background:var(--fill);overflow:hidden;transition:transform .18s var(--out)}
+.total:not(:disabled):active{transform:scale(.98)}
+.total:disabled{cursor:default}
+.total b{font-size:52px;line-height:1;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.what{display:flex;align-items:center;gap:4px;font-weight:500;color:#d0d0d7}.what svg{width:18px;height:18px;color:var(--soft)}
+.fan{position:absolute;right:18px;top:50%;width:132px;height:112px;transform:translateY(-50%)}
+.fan>span{position:absolute;top:0;right:0;width:75px;transform-origin:right}
+.fan .cover{box-shadow:-6px 0 14px #0007;border-radius:7px}
+.fan>:nth-child(1){right:56px;z-index:3}.fan>:nth-child(2){right:26px;z-index:2;transform:scale(.9)}.fan>:nth-child(3){z-index:1;transform:scale(.8)}
+.fan>:nth-last-child(2):first-child{right:30px}.fan>:nth-last-child(1):nth-child(2){right:0}.fan>:only-child{right:0}
+@media(max-width:374px){.fan{transform:translateY(-50%) scale(.72);transform-origin:right}}
+.acc{margin:0 0 6px;text-wrap:pretty}
+.out{min-height:48px;padding:0 4px;margin-left:-4px;color:var(--accent-ink)}
+.in-google{width:100%;margin-top:12px}
+#face{display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:#4a3a80;color:#fff;font-style:normal;font-size:13px;font-weight:600;transition:box-shadow .2s}
+[aria-current=page] #face{box-shadow:0 0 0 2px var(--accent-ink)}
 .empty{display:grid;justify-items:center;gap:10px;text-align:center;padding:22vh 10px 0;text-wrap:balance}
 .empty .go{margin-top:12px;padding:0 32px}
 
@@ -139,8 +162,6 @@ dialog::backdrop{background:#000000a8}
 #sheet .meta{margin-top:5px;color:#c9c9d0}
 #sheet .marks{background:#ffffff17;margin-top:20px}
 #sheet .story{margin:20px 0 6px;font-size:17px;text-align:left}
-#acc .text{margin:12px 0 8px}
-#acc .main{display:block;width:100%;min-height:50px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;text-align:center;margin-top:20px}
 .foot{border-top:1px solid var(--line);margin-top:16px}
 .foot button,.foot a{display:flex;align-items:center;min-height:50px;width:100%;color:var(--ink);text-decoration:none}
 .foot>*+*{border-top:1px solid var(--line)}.foot .del{color:#ff7a70}
@@ -159,20 +180,19 @@ dialog::backdrop{background:#000000a8}
 ::view-transition-new(sheet):only-child{animation:up .36s var(--out)}
 ::view-transition-old(sheet):only-child{animation:down .28s ease-in both}
 @supports not (view-transition-name:none){dialog[open]{animation:up .32s var(--out)}}
-#acc[open]{animation:up .32s var(--out)}
 @media(hover:hover){.row .thumb:hover,.grid .thumb:hover{transform:scale(1.03)}.acts button:hover,.go:hover{filter:brightness(1.12)}#nav button:hover{color:#fff}}
 @media(min-width:700px){
 .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 14px}.grid.now{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
 #nav{inset:0 0 auto;top:8px;border:0;padding:0 4px;border-radius:14px;width:max-content;margin:auto}
 #nav button{display:flex;align-items:center;gap:8px;height:48px;padding:0 18px;font-size:16px}#nav svg{width:20px;height:20px}
-body{padding-bottom:40px}#find,.bar{margin-top:54px}.bar{top:0}#toast{bottom:24px}
+body{padding-bottom:40px}#find,.bar,#mine h1{margin-top:60px}.totals{grid-template-columns:1fr 1fr}#mine{max-width:760px;margin:auto}.bar{top:0}#toast{bottom:24px}
 dialog{margin:auto;border-radius:20px}}
 @media(prefers-reduced-motion:reduce){*,*::before,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
 <main class="wrap">
-  <header id="top"><h1>Shelfie</h1><button id="me" type="button" hidden></button></header>
+  <header id="top"><h1>Shelfie</h1></header>
   <section id="home"></section>
   <section id="find" hidden>
     <form id="form" role="search">
@@ -184,15 +204,16 @@ dialog{margin:auto;border-radius:20px}}
     </form>
     <div id="results"></div>
   </section>
+  <section id="mine" hidden></section>
   <p class="note" id="hint" hidden></p>
 </main>
 <nav id="nav" aria-label="Разделы">
   <button type="button" data-v="film"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3 12h18"/></svg>Кино</button>
   <button type="button" data-v="book"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 4.8v13.7c3.500-.3 6.500.2 8.500 1.700 2-1.500 5-2 8.500-1.700V4.800C17 4.500 14 5 12 6.500zM12 6.500v13.700"/></svg>Книги</button>
   <button type="button" data-v="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>Поиск</button>
+  <button type="button" data-v="me"><i id="face" hidden></i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.500"/></svg>Профиль</button>
 </nav>
 <dialog id="sheet" aria-label="Подробнее"></dialog>
-<dialog id="acc" aria-label="Аккаунт"></dialog>
 <div id="toast" role="status"></div>
 <script type="module">
 // Поиск фильмов и книг: русская Википедия (обложка, описание) + Open Library (обложки и книги, которых в Википедии нет).
@@ -588,16 +609,28 @@ function hero(list, fresh) {
   show(start);
   return { node: el('div', { className: 'hero' }, glow, reel, dots, info), ready: () => { if (start) reel.scrollLeft = start * step(); } };
 }
+// виды внутри «Просмотрено»
+const PARTS = [['film', 'Фильмы'], ['show', 'Сериалы'], ['anime', 'Аниме'], ['toon', 'Мультфильмы']];
+const partOf = it => /аниме/i.test(it.label) ? 'anime' : /мульт/i.test(it.label) ? 'toon' : /сериал/i.test(it.label) ? 'show' : 'film';
+const partsOf = list => PARTS.map(([k, t]) => [k, t, list.filter(i => partOf(i) === k).length]).filter(x => x[2]);
+let part = 'all';
+function gridPage(title, list, status, again, slot = 'row') {
+  const kinds = status === 'done' && list[0].kind === 'film' ? partsOf(list) : [], on = kinds.length > 1 && kinds.some(x => x[0] === part) ? part : 'all';
+  const chip = (k, t, n) => { const b = el('button', { type: 'button', onclick: e => { const x = e.currentTarget.parentNode.scrollLeft; part = k; again(true); const c = document.querySelector('section:not([hidden]) .chips'); if (c) c.scrollLeft = x; const g = document.querySelector('section:not([hidden]) .grid'); if (!calm.matches) g?.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' }); } }, t, n && el('span', { textContent: n })); b.setAttribute('aria-pressed', on === k); return b; };
+  return [el('div', { className: 'bar' }, el('button', { type: 'button', className: 'back', ariaLabel: 'Назад', onclick: () => history.state?.grid ? history.back() : go('') }, icon('back')), el('h2', { textContent: title }), el('span', { textContent: list.length })),
+    kinds.length > 1 && el('div', { className: 'chips' }, chip('all', 'Все'), ...kinds.map(x => chip(...x))),
+    el('div', { className: 'grid ' + status }, ...list.filter(i => on === 'all' || partOf(i) === on).map(i => thumb(i, status === 'now' ? 'now' : slot)))].filter(Boolean);
+}
 let sig = '';
 function drawHome(force) {
   const box = $('home');
   if (!ready) return;
   const all = [...shelf.values()].filter(i => i.kind === tab).sort((a, b) => b.at - a.at), one = SECTIONS.find(x => '#' + x[0] === location.hash);
-  const s = tab + (one ? one[0] : '') + shelf.size + all.map(i => i.id + i.status + i.cover + i.year).join();
+  const s = tab + part + (one ? one[0] : '') + shelf.size + all.map(i => i.id + i.status + i.cover + i.year).join();
   if (s === sig && force !== true) return; sig = s;
   const name = t => t[tab] || t, list = one && all.filter(i => i.status === one[0]);
   $('top').hidden = !!(one && list.length);
-  if (one && list.length) return box.replaceChildren(el('div', { className: 'bar' }, el('button', { type: 'button', className: 'back', ariaLabel: 'Назад', onclick: () => history.state?.grid ? history.back() : go('') }, icon('back')), el('h2', { textContent: name(one[1]) }), el('span', { textContent: list.length })), el('div', { className: 'grid ' + one[0] }, ...list.map(i => thumb(i, one[0] === 'now' ? 'now' : 'row'))));
+  if (one && list.length) return box.replaceChildren(...gridPage(name(one[1]), list, one[0], drawHome));
   const by = Object.fromEntries(STATES.map(k => [k, all.filter(i => i.status === k)])), fresh = !by.now.length, star = fresh ? by.plan.slice(0, 1) : by.now.slice(0, 12);
   if (!all.length) return box.replaceChildren(el('div', { className: 'empty' }, el('h2', { textContent: tab === 'book' ? 'Здесь будут твои книги' : 'Здесь будут твои фильмы и сериалы' }), el('p', { className: 'meta', textContent: 'Вбей название, обложка и описание найдутся сами.' }), el('button', { type: 'button', className: 'go', textContent: 'Найти', onclick: () => setView('search') })));
   const head = (k, t, n) => el('button', { type: 'button', className: 'head', onclick: () => go(k) }, el('h2', { textContent: t }), el('span', { textContent: n }), icon('next'));
@@ -611,19 +644,46 @@ function drawHome(force) {
   h && h.ready();
 }
 let homeY = 0;
-function go(k) { if (k) homeY = scrollY; history.pushState(k ? { grid: 1 } : null, '', k ? '#' + k : location.pathname); move(() => { drawHome(); scrollTo(0, k ? 0 : homeY); }); }
+function go(k) { part = 'all'; if (k) homeY = scrollY; history.pushState(k ? { grid: 1 } : null, '', k ? '#' + k : location.pathname); move(() => { render(); scrollTo(0, k ? 0 : homeY); }); }
+const render = () => view === 'search' ? drawResults() : view === 'me' ? drawMe() : drawHome();
 
 // ——— разделы внизу ———
-let view = tab;
+// ——— профиль: сколько просмотрено и прочитано ———
+const COUNTED = { '#watched': 'film', '#read': 'book' };
+const doneList = kind => [...shelf.values()].filter(i => i.kind === kind && i.status === 'done').sort((a, b) => b.at - a.at);
+function drawMe() {
+  const box = $('mine'), kind = COUNTED[location.hash], open = kind && doneList(kind);
+  if (!ready) return;
+  if (open?.length) return box.replaceChildren(...gridPage(WORDS[kind].done, open, 'done', drawMe, 'me'));
+  const total = (kind, hash) => {
+    const list = doneList(kind), n = list.length;
+    return el('button', { type: 'button', className: 'total', disabled: !n, onclick: () => go(hash) },
+      el('b', { textContent: n }), el('span', { className: 'what' }, WORDS[kind].done, n ? icon('next') : ''),
+      n ? el('span', { className: 'fan', ariaHidden: 'true' }, ...list.slice(0, 3).map(i => { const id = 'fan' + i.id, had = nodes.get(id); if (had?.key === i.cover) return had.node; const node = el('span', {}, cover(i)); nodes.set(id, { key: i.cover, node }); return node; })) : '');
+  };
+  const who = me ? [el('p', { className: 'who' }, el('i', { textContent: (me.email || 'A')[0].toUpperCase() }), el('span', { textContent: me.email }))] : [];
+  const note = accNote || (me ? 'Полка сохраняется в аккаунте. Войди с ним на другом устройстве, и она появится там.' : canSignIn ? 'Войди, и полка будет одна на всех твоих устройствах. То, что уже отмечено здесь, перейдёт в аккаунт.' : '');
+  box.replaceChildren(el('h1', { textContent: 'Профиль' }), ...who, el('div', { className: 'totals' }, total('film', 'watched'), total('book', 'read')),
+    note && el('p', { className: 'meta acc', textContent: note }), me ? el('button', { type: 'button', className: 'out', textContent: 'Выйти', onclick: leave }) : canSignIn ? el('button', { type: 'button', className: 'go in-google', textContent: 'Войти через Google', onclick: enter }) : '');
+}
+
+let view = COUNTED[location.hash] ? 'me' : tab;
+function showView() {
+  $('find').hidden = view !== 'search'; $('mine').hidden = view !== 'me'; $('home').hidden = $('top').hidden = view === 'search' || view === 'me';
+  $('hint').hidden = $('home').hidden || !$('hint').textContent;
+  render();
+}
 function setView(v) {
   const same = v === view; view = v;
-  if (v !== 'search') setTab(v);
+  part = 'all';
+  if (v === 'film' || v === 'book') setTab(v);
+  if (v !== 'me') accNote = '';
   if (location.hash) history.replaceState(null, '', location.pathname);
   document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === v ? 'page' : 'false'));
-  const paintIt = () => { $('find').hidden = v !== 'search'; $('home').hidden = v === 'search'; $('top').hidden = v === 'search'; $('hint').hidden = v === 'search' || !$('hint').textContent; v === 'search' ? drawResults() : drawHome(); };
+  const paintIt = showView;
   if (same) { paintIt(); v === 'search' ? $('q').focus() : scrollTo({ top: 0, behavior: 'smooth' }); return; }
   paintIt(); scrollTo(0, 0);
-  const box = $(v === 'search' ? 'find' : 'home');
+  const box = $({ search: 'find', me: 'mine' }[v] || 'home');
   if (!calm.matches) box.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
   if (v === 'search' && !query) $('q').focus();
 }
@@ -670,8 +730,8 @@ sheet.onclose = () => { opened = null; };
     if (dy > 130 || dy > 30 && dy / (Date.now() - t0) > .6) { sheet.style.transform = 'translateY(100%)'; setTimeout(() => { gone_ = true; closeSheet(); }, calm.matches ? 0 : 230); } else sheet.style.transform = '';
   });
 }
-addEventListener('popstate', () => { if (sheet.open && !history.state?.sheet) return hideSheet(); if (!sheet.open && view !== 'search') move(() => { drawHome(); scrollTo(0, location.hash ? 0 : homeY); }); });
-function draw() { if (view !== 'search') drawHome(); if (view === 'search') drawResults(); if (sheet.open) drawSheet(); }
+addEventListener('popstate', () => { if (sheet.open && !history.state?.sheet) return hideSheet(); if (!sheet.open && view !== 'search') move(() => { render(); scrollTo(0, location.hash ? 0 : homeY); }); });
+function draw() { render(); if (sheet.open) drawSheet(); }
 
 // у сериалов без постера или года один раз спрашиваем TVmaze
 const SHOW = /сериал|аниме/i;
@@ -753,11 +813,8 @@ async function merge() {                        // по каждой вещи п
   fill();
 }
 function drawAccount() {
-  const b = $('me'); b.hidden = !me && !canSignIn; b.textContent = me ? (me.email || 'A')[0].toUpperCase() : 'Войти'; b.className = me ? 'face' : ''; b.ariaLabel = me ? 'Аккаунт' : 'Войти';
-  const d = $('acc'), btn = (t, c, f) => el('button', { type: 'button', className: c, textContent: t, onclick: f }), close = btn('Закрыть', '', () => d.close());
-  d.replaceChildren(el('h2', { textContent: me ? 'Аккаунт' : 'Вход' }),
-    ...(me ? [el('p', { className: 'text', textContent: me.email }), el('p', { className: 'meta', textContent: accNote || 'Полка сохраняется в аккаунте. Войди с ним на другом устройстве, и она появится там.' }), el('div', { className: 'foot' }, btn('Выйти', '', leave), close)]
-      : [el('p', { className: 'text', textContent: 'Полка будет одна на всех твоих устройствах. То, что уже отмечено здесь, перейдёт в аккаунт.' }), accNote && el('p', { className: 'meta', textContent: accNote }), btn('Войти через Google', 'main', enter), el('div', { className: 'foot' }, close)].filter(Boolean)));
+  const face = $('face'); face.hidden = !me; face.nextElementSibling.style.display = me ? 'none' : ''; face.textContent = me ? (me.email || 'A')[0].toUpperCase() : '';
+  if (view === 'me') drawMe();
 }
 async function enter() {
   accNote = 'Открываю Google…'; drawAccount();
@@ -769,12 +826,10 @@ async function leave() {
   clearTimeout(syncTimer);
   await (await account()).signOut(); me = null; accNote = '';
   shelf = new Map(); gone = {}; local.save(); local.saveGone(); localStorage.removeItem('polka.owner');
-  $('acc').close(); canSignIn = true; drawAccount(); draw();
+  canSignIn = true; drawAccount(); draw();
 }
 async function startAccount() {
   const back = new URLSearchParams(location.search), returned = back.has('code') || back.has('error');
-  $('me').onclick = () => { accNote = ''; drawAccount(); $('acc').showModal(); };
-  $('acc').onclick = e => { if (e.target === $('acc')) $('acc').close(); };
   if (returned || localStorage.getItem('polka.session')) {
     try {
       const a = await account(); me = await a.user();
@@ -783,7 +838,7 @@ async function startAccount() {
   }
   if (returned) {
     history.replaceState(null, '', location.pathname + location.hash);
-    if (!me) { accNote = 'Войти не получилось. Попробуй ещё раз.'; canSignIn = true; drawAccount(); $('acc').showModal(); }
+    if (!me) { canSignIn = true; setView('me'); accNote = 'Войти не получилось. Попробуй ещё раз.'; drawAccount(); }
   }
   if (me) { drawAccount(); sync().catch(() => {}); }
   else fetch(PROJECT + '/auth/v1/settings', { headers: { apikey: PKEY } }).then(r => r.json()).then(s => { canSignIn = !!s.external?.google; drawAccount(); }).catch(() => {});
@@ -793,6 +848,7 @@ async function startAccount() {
 
 // ——— старт ———
 document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
+if (view === 'me') showView();
 const load = list => { shelf = new Map(list.map(i => [i.id, i])); ready = true; draw(); };
 store = local;
 if (inClaude) {
@@ -806,7 +862,7 @@ if (inClaude) {
   startAccount();
   fill();
   const ios = /iPhone|iPad/.test(navigator.userAgent), app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  if (ios && !app) { $('hint').hidden = false; $('hint').textContent = 'Добавь Shelfie на экран «Домой», чтобы открывать как приложение. Войди там через Google, и полка появится.'; }
+  if (ios && !app) { $('hint').hidden = false; $('hint').textContent = 'Добавь Shelfie на экран «Домой», чтобы открывать как приложение. Войди там через Google в профиле, и полка появится.'; }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
     // страница открывается из копии, а новая версия встаёт, когда приложение свернули

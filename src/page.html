@@ -30,8 +30,6 @@ h1,h2,h3,p{margin:0}
 h1{font-size:28px;line-height:1.1;letter-spacing:-.02em}
 h2{font-size:21px;line-height:1.2;letter-spacing:-.01em}
 #top{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:14px 0 8px}
-#me{min-height:44px;color:var(--accent-ink)}
-#me.face{display:grid;place-items:center;width:44px;min-width:44px;font-size:15px;font-weight:600;color:#fff;background:radial-gradient(circle,#4a3a80 16px,transparent 16.5px);margin-right:-6px}
 
 .cover{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;background:var(--fill);border-radius:8px;transition:opacity .3s}
 .cover{outline:1px solid #ffffff12;outline-offset:-1px}
@@ -87,6 +85,31 @@ svg.fill{fill:currentColor}
 .name,.kind{display:block;font-size:15px;line-height:1.3}
 .name{margin-top:10px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word}
 .kind{margin-top:2px;color:var(--soft)}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -20px 16px;padding:0 20px}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;min-height:44px;padding:0 16px;border-radius:12px;background:var(--fill);font-size:15px;font-weight:500;color:#d6d6dc;transition:background .2s,color .2s}
+.chips span{margin-left:7px;color:var(--soft)}
+.chips [aria-pressed=true]{background:#f1f1f4;color:#141417}.chips [aria-pressed=true] span{color:#5d5d68}
+#mine h1{margin:18px 0 0;min-height:44px;display:flex;align-items:center}
+.who{display:flex;align-items:center;gap:12px;margin-top:6px;overflow-wrap:anywhere}
+.who i{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#4a3a80;font-style:normal;font-weight:600}
+.totals{display:grid;gap:12px;margin:20px 0}
+.total{position:relative;display:grid;align-content:center;gap:4px;min-height:152px;padding:18px 20px;border-radius:16px;background:var(--fill);overflow:hidden;transition:transform .18s var(--out)}
+.total:not(:disabled):active{transform:scale(.98)}
+.total:disabled{cursor:default}
+.total b{font-size:52px;line-height:1;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.what{display:flex;align-items:center;gap:4px;font-weight:500;color:#d0d0d7}.what svg{width:18px;height:18px;color:var(--soft)}
+.fan{position:absolute;right:18px;top:50%;width:132px;height:112px;transform:translateY(-50%)}
+.fan>span{position:absolute;top:0;right:0;width:75px;transform-origin:right}
+.fan .cover{box-shadow:-6px 0 14px #0007;border-radius:7px}
+.fan>:nth-child(1){right:56px;z-index:3}.fan>:nth-child(2){right:26px;z-index:2;transform:scale(.9)}.fan>:nth-child(3){z-index:1;transform:scale(.8)}
+.fan>:nth-last-child(2):first-child{right:30px}.fan>:nth-last-child(1):nth-child(2){right:0}.fan>:only-child{right:0}
+@media(max-width:374px){.fan{transform:translateY(-50%) scale(.72);transform-origin:right}}
+.acc{margin:0 0 6px;text-wrap:pretty}
+.out{min-height:48px;padding:0 4px;margin-left:-4px;color:var(--accent-ink)}
+.in-google{width:100%;margin-top:12px}
+#face{display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:#4a3a80;color:#fff;font-style:normal;font-size:13px;font-weight:600;transition:box-shadow .2s}
+[aria-current=page] #face{box-shadow:0 0 0 2px var(--accent-ink)}
 .empty{display:grid;justify-items:center;gap:10px;text-align:center;padding:22vh 10px 0;text-wrap:balance}
 .empty .go{margin-top:12px;padding:0 32px}
 
@@ -141,8 +164,6 @@ dialog::backdrop{background:#000000a8}
 #sheet .meta{margin-top:5px;color:#c9c9d0}
 #sheet .marks{background:#ffffff17;margin-top:20px}
 #sheet .story{margin:20px 0 6px;font-size:17px;text-align:left}
-#acc .text{margin:12px 0 8px}
-#acc .main{display:block;width:100%;min-height:50px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;text-align:center;margin-top:20px}
 .foot{border-top:1px solid var(--line);margin-top:16px}
 .foot button,.foot a{display:flex;align-items:center;min-height:50px;width:100%;color:var(--ink);text-decoration:none}
 .foot>*+*{border-top:1px solid var(--line)}.foot .del{color:#ff7a70}
@@ -161,20 +182,19 @@ dialog::backdrop{background:#000000a8}
 ::view-transition-new(sheet):only-child{animation:up .36s var(--out)}
 ::view-transition-old(sheet):only-child{animation:down .28s ease-in both}
 @supports not (view-transition-name:none){dialog[open]{animation:up .32s var(--out)}}
-#acc[open]{animation:up .32s var(--out)}
 @media(hover:hover){.row .thumb:hover,.grid .thumb:hover{transform:scale(1.03)}.acts button:hover,.go:hover{filter:brightness(1.12)}#nav button:hover{color:#fff}}
 @media(min-width:700px){
 .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 14px}.grid.now{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
 #nav{inset:0 0 auto;top:8px;border:0;padding:0 4px;border-radius:14px;width:max-content;margin:auto}
 #nav button{display:flex;align-items:center;gap:8px;height:48px;padding:0 18px;font-size:16px}#nav svg{width:20px;height:20px}
-body{padding-bottom:40px}#find,.bar{margin-top:54px}.bar{top:0}#toast{bottom:24px}
+body{padding-bottom:40px}#find,.bar,#mine h1{margin-top:60px}.totals{grid-template-columns:1fr 1fr}#mine{max-width:760px;margin:auto}.bar{top:0}#toast{bottom:24px}
 dialog{margin:auto;border-radius:20px}}
 @media(prefers-reduced-motion:reduce){*,*::before,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
 <main class="wrap">
-  <header id="top"><h1>Shelfie</h1><button id="me" type="button" hidden></button></header>
+  <header id="top"><h1>Shelfie</h1></header>
   <section id="home"></section>
   <section id="find" hidden>
     <form id="form" role="search">
@@ -186,15 +206,16 @@ dialog{margin:auto;border-radius:20px}}
     </form>
     <div id="results"></div>
   </section>
+  <section id="mine" hidden></section>
   <p class="note" id="hint" hidden></p>
 </main>
 <nav id="nav" aria-label="Разделы">
   <button type="button" data-v="film"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3 12h18"/></svg>Кино</button>
   <button type="button" data-v="book"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 4.8v13.7c3.500-.3 6.500.2 8.500 1.700 2-1.500 5-2 8.500-1.700V4.800C17 4.500 14 5 12 6.500zM12 6.500v13.700"/></svg>Книги</button>
   <button type="button" data-v="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>Поиск</button>
+  <button type="button" data-v="me"><i id="face" hidden></i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.500"/></svg>Профиль</button>
 </nav>
 <dialog id="sheet" aria-label="Подробнее"></dialog>
-<dialog id="acc" aria-label="Аккаунт"></dialog>
 <div id="toast" role="status"></div>
 <script type="module">
 /*SEARCH*/

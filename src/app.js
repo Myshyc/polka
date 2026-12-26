@@ -186,16 +186,28 @@ function hero(list, fresh) {
   show(start);
   return { node: el('div', { className: 'hero' }, glow, reel, dots, info), ready: () => { if (start) reel.scrollLeft = start * step(); } };
 }
+// виды внутри «Просмотрено»
+const PARTS = [['film', 'Фильмы'], ['show', 'Сериалы'], ['anime', 'Аниме'], ['toon', 'Мультфильмы']];
+const partOf = it => /аниме/i.test(it.label) ? 'anime' : /мульт/i.test(it.label) ? 'toon' : /сериал/i.test(it.label) ? 'show' : 'film';
+const partsOf = list => PARTS.map(([k, t]) => [k, t, list.filter(i => partOf(i) === k).length]).filter(x => x[2]);
+let part = 'all';
+function gridPage(title, list, status, again, slot = 'row') {
+  const kinds = status === 'done' && list[0].kind === 'film' ? partsOf(list) : [], on = kinds.length > 1 && kinds.some(x => x[0] === part) ? part : 'all';
+  const chip = (k, t, n) => { const b = el('button', { type: 'button', onclick: e => { const x = e.currentTarget.parentNode.scrollLeft; part = k; again(true); const c = document.querySelector('section:not([hidden]) .chips'); if (c) c.scrollLeft = x; const g = document.querySelector('section:not([hidden]) .grid'); if (!calm.matches) g?.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' }); } }, t, n && el('span', { textContent: n })); b.setAttribute('aria-pressed', on === k); return b; };
+  return [el('div', { className: 'bar' }, el('button', { type: 'button', className: 'back', ariaLabel: 'Назад', onclick: () => history.state?.grid ? history.back() : go('') }, icon('back')), el('h2', { textContent: title }), el('span', { textContent: list.length })),
+    kinds.length > 1 && el('div', { className: 'chips' }, chip('all', 'Все'), ...kinds.map(x => chip(...x))),
+    el('div', { className: 'grid ' + status }, ...list.filter(i => on === 'all' || partOf(i) === on).map(i => thumb(i, status === 'now' ? 'now' : slot)))].filter(Boolean);
+}
 let sig = '';
 function drawHome(force) {
   const box = $('home');
   if (!ready) return;
   const all = [...shelf.values()].filter(i => i.kind === tab).sort((a, b) => b.at - a.at), one = SECTIONS.find(x => '#' + x[0] === location.hash);
-  const s = tab + (one ? one[0] : '') + shelf.size + all.map(i => i.id + i.status + i.cover + i.year).join();
+  const s = tab + part + (one ? one[0] : '') + shelf.size + all.map(i => i.id + i.status + i.cover + i.year).join();
   if (s === sig && force !== true) return; sig = s;
   const name = t => t[tab] || t, list = one && all.filter(i => i.status === one[0]);
   $('top').hidden = !!(one && list.length);
-  if (one && list.length) return box.replaceChildren(el('div', { className: 'bar' }, el('button', { type: 'button', className: 'back', ariaLabel: 'Назад', onclick: () => history.state?.grid ? history.back() : go('') }, icon('back')), el('h2', { textContent: name(one[1]) }), el('span', { textContent: list.length })), el('div', { className: 'grid ' + one[0] }, ...list.map(i => thumb(i, one[0] === 'now' ? 'now' : 'row'))));
+  if (one && list.length) return box.replaceChildren(...gridPage(name(one[1]), list, one[0], drawHome));
   const by = Object.fromEntries(STATES.map(k => [k, all.filter(i => i.status === k)])), fresh = !by.now.length, star = fresh ? by.plan.slice(0, 1) : by.now.slice(0, 12);
   if (!all.length) return box.replaceChildren(el('div', { className: 'empty' }, el('h2', { textContent: tab === 'book' ? 'Здесь будут твои книги' : 'Здесь будут твои фильмы и сериалы' }), el('p', { className: 'meta', textContent: 'Вбей название, обложка и описание найдутся сами.' }), el('button', { type: 'button', className: 'go', textContent: 'Найти', onclick: () => setView('search') })));
   const head = (k, t, n) => el('button', { type: 'button', className: 'head', onclick: () => go(k) }, el('h2', { textContent: t }), el('span', { textContent: n }), icon('next'));
@@ -209,19 +221,46 @@ function drawHome(force) {
   h && h.ready();
 }
 let homeY = 0;
-function go(k) { if (k) homeY = scrollY; history.pushState(k ? { grid: 1 } : null, '', k ? '#' + k : location.pathname); move(() => { drawHome(); scrollTo(0, k ? 0 : homeY); }); }
+function go(k) { part = 'all'; if (k) homeY = scrollY; history.pushState(k ? { grid: 1 } : null, '', k ? '#' + k : location.pathname); move(() => { render(); scrollTo(0, k ? 0 : homeY); }); }
+const render = () => view === 'search' ? drawResults() : view === 'me' ? drawMe() : drawHome();
 
 // ——— разделы внизу ———
-let view = tab;
+// ——— профиль: сколько просмотрено и прочитано ———
+const COUNTED = { '#watched': 'film', '#read': 'book' };
+const doneList = kind => [...shelf.values()].filter(i => i.kind === kind && i.status === 'done').sort((a, b) => b.at - a.at);
+function drawMe() {
+  const box = $('mine'), kind = COUNTED[location.hash], open = kind && doneList(kind);
+  if (!ready) return;
+  if (open?.length) return box.replaceChildren(...gridPage(WORDS[kind].done, open, 'done', drawMe, 'me'));
+  const total = (kind, hash) => {
+    const list = doneList(kind), n = list.length;
+    return el('button', { type: 'button', className: 'total', disabled: !n, onclick: () => go(hash) },
+      el('b', { textContent: n }), el('span', { className: 'what' }, WORDS[kind].done, n ? icon('next') : ''),
+      n ? el('span', { className: 'fan', ariaHidden: 'true' }, ...list.slice(0, 3).map(i => { const id = 'fan' + i.id, had = nodes.get(id); if (had?.key === i.cover) return had.node; const node = el('span', {}, cover(i)); nodes.set(id, { key: i.cover, node }); return node; })) : '');
+  };
+  const who = me ? [el('p', { className: 'who' }, el('i', { textContent: (me.email || 'A')[0].toUpperCase() }), el('span', { textContent: me.email }))] : [];
+  const note = accNote || (me ? 'Полка сохраняется в аккаунте. Войди с ним на другом устройстве, и она появится там.' : canSignIn ? 'Войди, и полка будет одна на всех твоих устройствах. То, что уже отмечено здесь, перейдёт в аккаунт.' : '');
+  box.replaceChildren(el('h1', { textContent: 'Профиль' }), ...who, el('div', { className: 'totals' }, total('film', 'watched'), total('book', 'read')),
+    note && el('p', { className: 'meta acc', textContent: note }), me ? el('button', { type: 'button', className: 'out', textContent: 'Выйти', onclick: leave }) : canSignIn ? el('button', { type: 'button', className: 'go in-google', textContent: 'Войти через Google', onclick: enter }) : '');
+}
+
+let view = COUNTED[location.hash] ? 'me' : tab;
+function showView() {
+  $('find').hidden = view !== 'search'; $('mine').hidden = view !== 'me'; $('home').hidden = $('top').hidden = view === 'search' || view === 'me';
+  $('hint').hidden = $('home').hidden || !$('hint').textContent;
+  render();
+}
 function setView(v) {
   const same = v === view; view = v;
-  if (v !== 'search') setTab(v);
+  part = 'all';
+  if (v === 'film' || v === 'book') setTab(v);
+  if (v !== 'me') accNote = '';
   if (location.hash) history.replaceState(null, '', location.pathname);
   document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === v ? 'page' : 'false'));
-  const paintIt = () => { $('find').hidden = v !== 'search'; $('home').hidden = v === 'search'; $('top').hidden = v === 'search'; $('hint').hidden = v === 'search' || !$('hint').textContent; v === 'search' ? drawResults() : drawHome(); };
+  const paintIt = showView;
   if (same) { paintIt(); v === 'search' ? $('q').focus() : scrollTo({ top: 0, behavior: 'smooth' }); return; }
   paintIt(); scrollTo(0, 0);
-  const box = $(v === 'search' ? 'find' : 'home');
+  const box = $({ search: 'find', me: 'mine' }[v] || 'home');
   if (!calm.matches) box.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
   if (v === 'search' && !query) $('q').focus();
 }
@@ -268,8 +307,8 @@ sheet.onclose = () => { opened = null; };
     if (dy > 130 || dy > 30 && dy / (Date.now() - t0) > .6) { sheet.style.transform = 'translateY(100%)'; setTimeout(() => { gone_ = true; closeSheet(); }, calm.matches ? 0 : 230); } else sheet.style.transform = '';
   });
 }
-addEventListener('popstate', () => { if (sheet.open && !history.state?.sheet) return hideSheet(); if (!sheet.open && view !== 'search') move(() => { drawHome(); scrollTo(0, location.hash ? 0 : homeY); }); });
-function draw() { if (view !== 'search') drawHome(); if (view === 'search') drawResults(); if (sheet.open) drawSheet(); }
+addEventListener('popstate', () => { if (sheet.open && !history.state?.sheet) return hideSheet(); if (!sheet.open && view !== 'search') move(() => { render(); scrollTo(0, location.hash ? 0 : homeY); }); });
+function draw() { render(); if (sheet.open) drawSheet(); }
 
 // у сериалов без постера или года один раз спрашиваем TVmaze
 const SHOW = /сериал|аниме/i;
@@ -351,11 +390,8 @@ async function merge() {                        // по каждой вещи п
   fill();
 }
 function drawAccount() {
-  const b = $('me'); b.hidden = !me && !canSignIn; b.textContent = me ? (me.email || 'A')[0].toUpperCase() : 'Войти'; b.className = me ? 'face' : ''; b.ariaLabel = me ? 'Аккаунт' : 'Войти';
-  const d = $('acc'), btn = (t, c, f) => el('button', { type: 'button', className: c, textContent: t, onclick: f }), close = btn('Закрыть', '', () => d.close());
-  d.replaceChildren(el('h2', { textContent: me ? 'Аккаунт' : 'Вход' }),
-    ...(me ? [el('p', { className: 'text', textContent: me.email }), el('p', { className: 'meta', textContent: accNote || 'Полка сохраняется в аккаунте. Войди с ним на другом устройстве, и она появится там.' }), el('div', { className: 'foot' }, btn('Выйти', '', leave), close)]
-      : [el('p', { className: 'text', textContent: 'Полка будет одна на всех твоих устройствах. То, что уже отмечено здесь, перейдёт в аккаунт.' }), accNote && el('p', { className: 'meta', textContent: accNote }), btn('Войти через Google', 'main', enter), el('div', { className: 'foot' }, close)].filter(Boolean)));
+  const face = $('face'); face.hidden = !me; face.nextElementSibling.style.display = me ? 'none' : ''; face.textContent = me ? (me.email || 'A')[0].toUpperCase() : '';
+  if (view === 'me') drawMe();
 }
 async function enter() {
   accNote = 'Открываю Google…'; drawAccount();
@@ -367,12 +403,10 @@ async function leave() {
   clearTimeout(syncTimer);
   await (await account()).signOut(); me = null; accNote = '';
   shelf = new Map(); gone = {}; local.save(); local.saveGone(); localStorage.removeItem('polka.owner');
-  $('acc').close(); canSignIn = true; drawAccount(); draw();
+  canSignIn = true; drawAccount(); draw();
 }
 async function startAccount() {
   const back = new URLSearchParams(location.search), returned = back.has('code') || back.has('error');
-  $('me').onclick = () => { accNote = ''; drawAccount(); $('acc').showModal(); };
-  $('acc').onclick = e => { if (e.target === $('acc')) $('acc').close(); };
   if (returned || localStorage.getItem('polka.session')) {
     try {
       const a = await account(); me = await a.user();
@@ -381,7 +415,7 @@ async function startAccount() {
   }
   if (returned) {
     history.replaceState(null, '', location.pathname + location.hash);
-    if (!me) { accNote = 'Войти не получилось. Попробуй ещё раз.'; canSignIn = true; drawAccount(); $('acc').showModal(); }
+    if (!me) { canSignIn = true; setView('me'); accNote = 'Войти не получилось. Попробуй ещё раз.'; drawAccount(); }
   }
   if (me) { drawAccount(); sync().catch(() => {}); }
   else fetch(PROJECT + '/auth/v1/settings', { headers: { apikey: PKEY } }).then(r => r.json()).then(s => { canSignIn = !!s.external?.google; drawAccount(); }).catch(() => {});
@@ -391,6 +425,7 @@ async function startAccount() {
 
 // ——— старт ———
 document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
+if (view === 'me') showView();
 const load = list => { shelf = new Map(list.map(i => [i.id, i])); ready = true; draw(); };
 store = local;
 if (inClaude) {
@@ -404,7 +439,7 @@ if (inClaude) {
   startAccount();
   fill();
   const ios = /iPhone|iPad/.test(navigator.userAgent), app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  if (ios && !app) { $('hint').hidden = false; $('hint').textContent = 'Добавь Shelfie на экран «Домой», чтобы открывать как приложение. Войди там через Google, и полка появится.'; }
+  if (ios && !app) { $('hint').hidden = false; $('hint').textContent = 'Добавь Shelfie на экран «Домой», чтобы открывать как приложение. Войди там через Google в профиле, и полка появится.'; }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
     // страница открывается из копии, а новая версия встаёт, когда приложение свернули
