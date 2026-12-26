@@ -188,6 +188,7 @@ async function openLibrary(q, signal) {
 // Google Книги: русские книги, которых нет в Википедии. Ходим через свою функцию, ключ остаётся на сервере.
 const BOOKS = 'https://jvcfsjpzrltcvlbjmorx.supabase.co', ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp2Y2ZzanB6cmx0Y3ZsYmptb3J4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgyOTYwNzAsImV4cCI6MjExMzg3MjA3MH0.wuIHfKc6hfP3GOPcWmaFh6O24pwAUXxB_TEX0zkn7kc';
 const RETELL = /(?<![а-яё])(кратк|саммари|пересказ|конспект|выжимк|шпаргалк|по мотивам|рабочая тетрадь)|summary|workbook/i;
+const PRAISE = /^(?:(?:Бестселлер|Лучш[а-яё]+)(?: [^.!?]{0,90}?)?(?:Times|Today|Company|Insider|Journal|Amazon|Forbes)\s+)+/;   // рекламная шапка перед описанием
 async function googleBooks(q, signal) {
   if (!BOOKS.startsWith('https')) return [];
   const r = await fetch(BOOKS + '/functions/v1/books?q=' + encodeURIComponent(q.toLowerCase()), { signal, headers: { Authorization: 'Bearer ' + ANON } });
@@ -199,7 +200,7 @@ async function googleBooks(q, signal) {
     // одна книга в разных изданиях: берём то, у которого есть оценки, а автор похож на человека
     const w = b.rated * 10 + (b.by.some(a => /\s/.test(a)) ? 5 : 0) + (b.text ? 2 : 0), k = norm(title);
     if (best.has(k) && best.get(k).w >= w) continue;
-    best.set(k, { w, id: 'g' + b.id, kind: 'book', label: 'Книга', title, alt: b.title, year: b.year, by, text: clean(b.text).replace(/\s\S*$/, m => b.text.length >= 700 ? '…' : m),
+    best.set(k, { w, id: 'g' + b.id, kind: 'book', label: 'Книга', title, alt: b.title, year: b.year, by, text: clean(b.text).replace(PRAISE, '').replace(/\s\S*$/, m => b.text.length >= 700 ? '…' : m),
       cover: `https://books.google.com/books/content?id=${encodeURIComponent(b.id)}&printsec=frontcover&img=1&zoom=1`, url: 'https://books.google.com/books?id=' + encodeURIComponent(b.id) });
   }
   return [...best.values()].map(({ w, ...b }) => b);
